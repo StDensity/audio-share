@@ -1,0 +1,155 @@
+:root {
+  color-scheme: dark;
+  --bg: #121314;
+  --bg-raised: #242527;
+  --border: rgba(255, 247, 233, 0.16);
+  --text: #f5f4f1;
+  --muted: #bbbabc;
+  --accent: #ff6628;
+  --accent-strong: #ff844d;
+  --accent-ink: #121314;
+  --danger: #ff8b7b;
+  --warm: #ff6628;
+  --tap: 44px;
+}
+
+* { box-sizing: border-box; }
+
+html,
+body {
+  width: 100%;
+  min-height: 100%;
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif;
+}
+
+body {
+  min-height: 100svh;
+}
+
+.desktop-shell {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: 100%;
+  height: 100svh;
+  padding: max(10px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right))
+    max(10px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+}
+
+.desktop-bar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.desktop-heading {
+  flex: 1;
+  min-width: 0;
+  text-align: center;
+}
+
+.desktop-heading h1 {
+  margin: 0;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif;
+  font-size: 1.05rem;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+.desktop-expiry {
+  margin: 2px 0 0;
+  min-height: 1.1em;
+  color: var(--muted);
+  font-size: 0.72rem;
+}
+
+.desktop-button {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: var(--tap);
+  padding: 0 14px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg-raised);
+  color: var(--text);
+  font: inherit;
+  font-size: 0.82rem;
+  font-weight: 600;
+  text-decoration: none;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.desktop-button:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); }
+.desktop-button:focus-visible {
+  outline: 2px solid var(--accent-strong);
+  outline-offset: 2px;
+}
+.desktop-button:disabled { opacity: 0.55; cursor: default; }
+
+.desktop-close {
+  border-color: rgba(255, 117, 79, 0.45);
+  color: var(--warm);
+}
+
+.desktop-status {
+  margin: 0;
+  min-height: 1.2em;
+  color: var(--muted);
+  font-size: 0.78rem;
+  text-align: center;
+}
+
+.desktop-screen {
+  position: relative;
+  flex: 1;
+  min-height: 240px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: #121314;
+}
+
+.desktop-screen canvas {
+  display: block;
+  margin: 0 auto;
+}
+
+.desktop-error:not([hidden]) {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid rgba(255, 139, 123, 0.35);
+  border-radius: 12px;
+  background: rgba(255, 139, 123, 0.06);
+  text-align: center;
+}
+
+.desktop-error p {
+  margin: 0;
+  color: var(--danger);
+  font-size: 0.84rem;
+  line-height: 1.4;
+}
+
+.desktop-error-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+}
+
+@media (max-width: 420px) {
+  .desktop-shell { gap: 8px; padding-inline: 8px; }
+  .desktop-bar { gap: 6px; }
+  .desktop-button { padding: 0 10px; font-size: 0.76rem; }
+  .desktop-heading h1 { font-size: 0.9rem; }
+}

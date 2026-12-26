@@ -1,0 +1,3 @@
+# Harness output is evidence, not source. Keep it out of commits.
+results/
+node_modules/

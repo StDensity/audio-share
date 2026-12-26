@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#121314">
+  <meta name="robots" content="noindex">
+  <title>Spotify desktop &middot; Remote Audio</title>
+  <link rel="stylesheet" href="/static/desktop.css">
+</head>
+<body>
+  <main class="desktop-shell">
+    <header class="desktop-bar">
+      <button id="desktop-back" class="desktop-button" type="button">Back</button>
+      <div class="desktop-heading">
+        <h1>Spotify desktop</h1>
+        <p id="desktop-expiry" class="desktop-expiry"></p>
+      </div>
+      <button id="desktop-close" class="desktop-button desktop-close" type="button">Close desktop</button>
+    </header>
+
+    <p id="desktop-status" class="desktop-status" role="status" aria-live="polite">
+      Starting a secure desktop session&hellip;
+    </p>
+
+    <div id="desktop-screen" class="desktop-screen" aria-label="Spotify desktop session"></div>
+
+    <div id="desktop-error" class="desktop-error" role="alert" hidden>
+      <p id="desktop-error-text"></p>
+      <div class="desktop-error-actions">
+        <button id="desktop-retry" class="desktop-button" type="button">Start again</button>
+        <a class="desktop-button" href="/">Back to player</a>
+      </div>
+    </div>
+  </main>
+  <script type="module" src="/static/desktop.js"></script>
+</body>
+</html>

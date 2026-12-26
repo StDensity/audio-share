@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#121314">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <link rel="manifest" href="/static/app.webmanifest">
+  <link rel="apple-touch-icon" href="/static/icon-192.png">
+  <link rel="icon" href="/static/icon-192.png">
+  <title>Sign in &middot; Remote Audio</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <main class="shell shell-narrow">
+    <header class="topbar topbar-simple">
+      <h1 class="brand">
+        <i class="signal" aria-hidden="true"></i>
+        <span>Remote Audio</span>
+      </h1>
+    </header>
+    <section class="card login">
+      <p class="eyebrow">Private listening</p>
+      <h2>Control access</h2>
+      <p class="hint">Use your server&rsquo;s control token to manage Spotify and listen here.</p>
+      <!--LOGIN_ERROR-->
+      <form method="post" action="/api/session" class="login-form">
+        <label for="token">Control token</label>
+        <input id="token" name="token" type="password" autocomplete="current-password" required autofocus>
+        <button class="primary" type="submit">Sign in</button>
+      </form>
+      <p class="hint">Your streaming token and Spotify password won&rsquo;t work here.</p>
+    </section>
+  </main>
+</body>
+</html>

@@ -1,0 +1,14 @@
+{
+  "name": "audio-share-soak",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Local soak and recovery harness for the remote-audio control service (mock provider, synthetic audio, isolated container).",
+  "type": "module",
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "smoke": "node soak.js",
+    "soak": "node soak.js"
+  }
+}

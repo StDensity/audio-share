@@ -1,0 +1,14 @@
+# Local Android build outputs and machine-specific configuration.
+.gradle/
+.kotlin/
+local.properties
+**/build/
+*.iml
+.idea/
+# Never commit signing keys or keystore passwords.
+*.jks
+*.keystore
+keystore.properties
+captures/
+.externalNativeBuild/
+.cxx/

@@ -1,0 +1,127 @@
+# Local environment files (never commit real secrets). Keep the public example.
+.env
+.env.*
+**/.env
+**/.env.*
+*.env
+*.env.*
+!.env.example
+!**/.env.example
+*.local
+/.remote-audio.runtime.yaml*
+backups/
+secrets/
+
+# Go build output.
+bin/
+dist/
+
+# Test and coverage output.
+coverage.out
+coverage.html
+*.cover
+*.test
+
+# Control frontend dependencies.
+frontend/control/client/node_modules/
+frontend/control/client/dist/
+
+# Browser test artefacts.
+tests/browser/node_modules/
+tests/browser/test-results/
+tests/browser/playwright-report/
+tests/browser/artifacts/
+tests/soak/results/
+
+# Editor and OS junk.
+.DS_Store
+Thumbs.db
+*.log
+*.apk
+*.aab
+*.jks
+*.keystore
+*.p12
+*.pfx
+*.pem
+*.enc
+*.tar
+
+# Local agent instructions are not project documentation.
+AGENTS.md
+
+# Local browser capture (may contain personal tabs/content).
+tests/browser/desktop-firefox.png
+
+# Private operator notes remain in the local working copy.
+OVERNIGHT_REPORT.md
+SESSION_HANDOVER.md
+
+# Publish only reviewed deployment templates; unknown files and private local
+# overlays under deploy/ remain ignored.
+deploy/*
+!deploy/phase2/
+!deploy/spicetify/
+!deploy/spike/
+!deploy/systemd/
+
+deploy/phase2/*
+!deploy/phase2/README.md
+!deploy/phase2/env.example
+
+deploy/spicetify/*
+!deploy/spicetify/Dockerfile
+!deploy/spicetify/README.md
+!deploy/spicetify/fixtures.md
+!deploy/spicetify/remote-bridge.js
+!deploy/spicetify/remote-bridge.test.js
+
+deploy/spike/*
+!deploy/spike/Dockerfile
+!deploy/spike/README.md
+!deploy/spike/audio-ready.sh
+!deploy/spike/healthcheck.sh
+!deploy/spike/login-qr.sh
+!deploy/spike/mpris-dbus-rules
+!deploy/spike/pcm-capture.sh
+!deploy/spike/pcm-sidecar.sh
+!deploy/spike/run-bridge.sh
+!deploy/spike/run-dbus-proxy.sh
+!deploy/spike/session.sh
+!deploy/spike/start.sh
+!deploy/spike/status.sh
+!deploy/spike/supervise.sh
+!deploy/spike/verify-cross-uid-mpris.sh
+
+deploy/systemd/*
+!deploy/systemd/remote-audio-phase2.service
+!deploy/systemd/remote-audio-phase2.user.service
+
+# Local backup and live-stack operator tooling is not part of the public source.
+scripts/_*.sh
+scripts/profile-backup-drill.ps1
+scripts/lib/profile-backup-container.sh
+scripts/lib/verify-profile-volumes-container.sh
+scripts/verify-profile-volumes.ps1
+scripts/verify-profile-volumes.sh
+tests/live-soak/
+
+# Documentation is curated for the public repository. Private research notes
+# remain in this working copy; only these general user-facing guides are included.
+docs/
+!docs/
+docs/*
+!docs/integrations-and-terms.md
+!docs/README.md
+!docs/installation.md
+!docs/configuration.md
+!docs/android.md
+!docs/marketplace.md
+!docs/troubleshooting.md
+!docs/self-hosting.md
+
+# go.sum is intentionally not ignored: it must be committed if dependencies are
+# ever added.
+
+# Local feature issues and specs
+.scratch/

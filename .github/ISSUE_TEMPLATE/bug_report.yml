@@ -1,0 +1,31 @@
+name: Bug report
+description: Report a reproducible problem.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Do not include access tokens, account details, private URLs, profile data,
+        or copyrighted media. Redact logs and screenshots before attaching them.
+  - type: textarea
+    id: summary
+    attributes:
+      label: What happened?
+      description: Include the expected and actual behavior.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Steps to reproduce
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: App or commit version
+  - type: input
+    id: environment
+    attributes:
+      label: Relevant environment
+      description: OS, browser, or Android version; do not include private hostnames.

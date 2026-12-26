@@ -1,0 +1,92 @@
+﻿---
+import Header from "../components/Header.astro";
+import Footer from "../components/Footer.astro";
+import "../styles/home.css";
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Spicetify Marketplace on your phone — Remote Audio</title>
+    <meta
+      name="description"
+      content="Access Spicetify Marketplace from your phone. Run Spotify Desktop on your own computer and connect with Android or the web."
+    />
+  </head>
+  <body>
+    <Header />
+    <main>
+      <section class="hero">
+        <div class="wrap">
+          <h1>
+            Access Spicetify Marketplace <em>from your phone.</em>
+          </h1>
+          <p>
+            Run Spotify Desktop on a computer you control.
+            <br />
+            Connect from Android or the web.
+          </p>
+          <ui-button>
+            <a class="cta" href="/docs/installation/">
+              Get started
+            </a>
+          </ui-button>
+        </div>
+        <div class="landscape">
+          <svg
+            viewBox="0 0 1440 530"
+            preserveAspectRatio="xMidYMax slice"
+            aria-hidden="true"
+          >
+            <defs>
+              <linearGradient id="sky" x2="0" y2="1">
+                <stop stop-color="#1b1b1d" />
+                <stop offset=".65" stop-color="#713839" />
+                <stop offset="1" stop-color="#ffab91" />
+              </linearGradient>
+            </defs>
+            <path fill="url(#sky)" d="M0 0h1440v530H0z" />
+            <circle cx="1020" cy="323" r="151" fill="#ff875d" />
+            <path
+              fill="#b75137"
+              d="M0 251l170 65 212-114 478 244 350-211 230 120v175H0"
+            />
+            <path fill="#70313a" d="M0 165l720 340 350-145 370-110v280H0" />
+            <path fill="#342130" d="M0 264l760 246 680-207v227H0" />
+            <path
+              stroke="#ffcd9e"
+              stroke-width="4"
+              fill="none"
+              d="M0 151Q275 345 391 300T742 418M391 400V282m-15 4h30M1130 422V222m-22 8h44M1130 236Q893 361 802 316M1130 236q167 40 310-165"
+            />
+            <path fill="#1b1b1d" d="M0 351l644 130 796-160v209H0" />
+          </svg>
+          <img
+            class="screen"
+            src="/assets/player.png"
+            width="540"
+            height="1170"
+            style="height:auto"
+            alt="Remote Audio playing Late Night Lines on Android"
+          />
+        </div>
+      </section>
+      <section class="market wrap">
+        <h2>
+          <span>Access Spicetify</span> <em>Marketplace</em> from your phone.
+        </h2>
+      </section>
+    </main>
+    <Footer />
+    <script>
+      import "@ui-sdk/web/button";
+      import "@ui-sdk/web/tooltip";
+      if (import.meta.env.DEV) {
+        const { createAgent } = await import("@ui-sdk/web/agent");
+        Object.assign(window, { agent: createAgent() });
+      }
+    </script>
+  </body>
+</html>

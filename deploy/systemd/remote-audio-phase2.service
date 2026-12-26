@@ -1,0 +1,27 @@
+[Unit]
+# Optional rootful unit for the privately self-hosted Spotify/control stack.
+# This runs locally built, terms-sensitive third-party components; review the
+# terms and distribution cautions in deploy/phase2/README.md before enabling it.
+# For a rootless account, use the matching user unit instead and do not install
+# this one.
+Description=Remote Audio Spotify/control stack
+After=docker.service network-online.target
+Wants=network-online.target
+Requires=docker.service
+RequiresMountsFor=/opt/remote-audio
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+# Set this to the checkout/path containing the built local images and .env.
+WorkingDirectory=/opt/remote-audio
+EnvironmentFile=-/opt/remote-audio/.env
+# Runs pre-built images only; never rebuild during boot. The base compose.yaml
+# uses the generated overlay only when the installer explicitly enables WebRTC.
+ExecStart=/bin/sh -c 'if [ "$$REMOTE_AUDIO_WEBRTC_MODE" = enabled ]; then exec /usr/bin/docker compose -f compose.yaml -f .remote-audio.runtime.yaml up -d --no-build; fi; exec /usr/bin/docker compose -f compose.yaml up -d --no-build'
+# `down` removes containers/networks only; the external profile volumes remain.
+ExecStop=/bin/sh -c 'if [ "$$REMOTE_AUDIO_WEBRTC_MODE" = enabled ]; then exec /usr/bin/docker compose -f compose.yaml -f .remote-audio.runtime.yaml down; fi; exec /usr/bin/docker compose -f compose.yaml down'
+TimeoutStartSec=300
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,137 @@
+# Secrets and local environment files must never enter an image layer.
+.env
+.env.*
+**/.env
+**/.env.*
+*.env
+*.env.*
+!.env.example
+!**/.env.example
+*.local
+.remote-audio.runtime.yaml*
+secrets/
+backups/
+
+# Credentials, archives, upload packages and Android local signing/build files.
+*.jks
+**/*.jks
+*.keystore
+**/*.keystore
+*.p12
+**/*.p12
+*.pfx
+**/*.pfx
+*.pem
+**/*.pem
+*.enc
+**/*.enc
+*.tar
+**/*.tar
+*.apk
+**/*.apk
+*.aab
+**/*.aab
+*.keystore.properties
+**/*keystore*.properties
+android/.gradle
+**/.gradle
+**/build
+local.properties
+**/local.properties
+# Additional Android local build caches and IDE files (mirrors android/.gitignore).
+android/.kotlin
+**/.kotlin
+**/captures
+android/.externalNativeBuild
+**/.externalNativeBuild
+android/.cxx
+**/.cxx
+*.iml
+**/*.iml
+android/.idea
+**/.idea
+
+# Local backup and live-stack operator tooling is not needed by image builds.
+scripts/_*.sh
+scripts/profile-backup-drill.ps1
+scripts/lib/profile-backup-container.sh
+scripts/lib/verify-profile-volumes-container.sh
+scripts/verify-profile-volumes.ps1
+scripts/verify-profile-volumes.sh
+tests/live-soak
+
+# Local feature issues and specs are never part of image builds.
+.scratch/
+
+# Test and coverage output.
+coverage.out
+coverage.html
+*.cover
+*.test
+
+# Development and version-control metadata.
+.git
+.gitignore
+.dockerignore
+
+# Documentation and browser tests are not part of the server build.
+README*
+AGENTS.md
+OVERNIGHT_REPORT.md
+SESSION_HANDOVER.md
+.github
+CONTRIBUTING.md
+SECURITY.md
+THIRD_PARTY_NOTICES.md
+docs
+tests/browser/artifacts
+tests/browser/desktop-firefox.png
+tests/browser/node_modules
+tests/browser/test-results
+tests/browser/playwright-report
+tests/soak/results
+
+# Only reviewed public deployment files are available to image builds.
+deploy/*
+!deploy/spicetify/
+!deploy/spike/
+deploy/spicetify/*
+!deploy/spicetify/Dockerfile
+!deploy/spicetify/README.md
+!deploy/spicetify/fixtures.md
+!deploy/spicetify/remote-bridge.js
+!deploy/spicetify/remote-bridge.test.js
+deploy/spike/*
+!deploy/spike/Dockerfile
+!deploy/spike/README.md
+!deploy/spike/audio-ready.sh
+!deploy/spike/healthcheck.sh
+!deploy/spike/login-qr.sh
+!deploy/spike/mpris-dbus-rules
+!deploy/spike/pcm-capture.sh
+!deploy/spike/pcm-sidecar.sh
+!deploy/spike/run-bridge.sh
+!deploy/spike/run-dbus-proxy.sh
+!deploy/spike/session.sh
+!deploy/spike/start.sh
+!deploy/spike/status.sh
+!deploy/spike/supervise.sh
+!deploy/spike/verify-cross-uid-mpris.sh
+
+# Frontend dependencies are installed from the lockfile in the frontend stage.
+frontend/control/client/node_modules
+frontend/control/client/dist
+
+# Media samples are mounted at runtime, never baked into the image.
+media
+
+# Build output, logs and editor/OS junk.
+bin
+dist
+*.log
+.idea
+.vscode
+.DS_Store
+Thumbs.db
+
+website/

@@ -1,0 +1,238 @@
+name: audio-share-phase2
+
+# Default Spotify Desktop + Spicetify + Remote Audio control stack.
+#
+# No desktop or VNC ports are published. The control service is published on
+# host loopback only. MPRIS-only is the default: discovery is an explicit
+# opt-in that also requires DISCOVERY_APPROVED=true and the two bridge paths
+# below. See deploy/phase2/README.md, docs/self-hosting.md and
+# docs/integrations-and-terms.md before enabling discovery.
+#
+# Images are built locally first:
+#   docker build -f deploy/spike/Dockerfile -t spotify-spike:dev .
+#   docker build -f deploy/spicetify/Dockerfile \
+#     --build-arg BASE_IMAGE=spotify-spike:dev \
+#     -t spotify-spicetify:${PHASE2_VERSION} .
+#   docker build --target control \
+#     --build-arg VERSION=${PHASE2_VERSION} \
+#     -t remote-audio-control:${PHASE2_VERSION} .
+#
+# Optional WebRTC is disabled by default. Enabling it requires host networking
+# and is handled by the installer's ignored runtime overlay
+# (.remote-audio.runtime.yaml); never add a wildcard port or publish the control
+# HTTP listener beyond loopback.
+services:
+  # One-shot initializer for the shared volume. Docker seeds an empty named
+  # volume from the image path, and only the runtime image contains
+  # /run/audiocontrol (owned 1000:1000). If the volume was created out of band,
+  # seeded by another image, or left root-owned, the runtime cannot create its
+  # sockets and the control cannot read the 0640 token. This runs as root,
+  # touches only the shared volume (never a profile volume), is idempotent and
+  # must complete before the runtime or control starts.
+  shared-init:
+    image: debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
+    restart: "no"
+    network_mode: "none"
+    user: "0:0"
+    read_only: true
+    tmpfs:
+      - /tmp:size=8m
+    cap_drop:
+      - ALL
+    cap_add:
+      # CHOWN: set 1000:1000. FOWNER: chmod a directory we may not own after
+      # a previous run. DAC_OVERRIDE: traverse/stat a volume seeded by another
+      # image. Nothing else is needed because no profile data is mounted.
+      - CHOWN
+      - FOWNER
+      - DAC_OVERRIDE
+    security_opt:
+      - no-new-privileges:true
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        set -eu
+        mkdir -p /run/audiocontrol
+        chown 1000:1000 /run/audiocontrol
+        chmod 0770 /run/audiocontrol
+        owner=$(stat -c '%u:%g' /run/audiocontrol)
+        mode=$(stat -c '%a' /run/audiocontrol)
+        if [ "$$owner" != "1000:1000" ] || [ "$$mode" != "770" ]; then
+            echo "[shared-init] FATAL: /run/audiocontrol is $$owner mode $$mode" >&2
+            exit 1
+        fi
+        echo "[shared-init] /run/audiocontrol owned by $$owner mode $$mode"
+    volumes:
+      # Shared sockets/token only; never a profile volume.
+      - spotify-spike-shared:/run/audiocontrol
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  spotify:
+    image: spotify-spicetify:${PHASE2_VERSION:?set PHASE2_VERSION in .env}
+    restart: unless-stopped
+    init: true
+    # The supervisor stops the agent (and Spotify) before the display/audio
+    # children and may spend up to ~20s in the agent's graceful stop, so Docker
+    # must not SIGKILL the container first.
+    stop_grace_period: 45s
+    shm_size: 1g
+    depends_on:
+      shared-init:
+        condition: service_completed_successfully
+    environment:
+      # MPRIS-only default. Discovery is explicit opt-in through .env; the
+      # installer writes ENABLE_BRIDGE=1 together with DISCOVERY_APPROVED=true
+      # and the bridge paths when --discovery enable is chosen.
+      ENABLE_BRIDGE: ${ENABLE_BRIDGE:-0}
+      LIFECYCLE_TOKEN: ${LIFECYCLE_TOKEN:?set LIFECYCLE_TOKEN in .env}
+      SPOTIFY_IDLE_TIMEOUT: ${SPOTIFY_IDLE_TIMEOUT:-30m}
+      # Keep the PCM sidecar's connection cap in step with the control's
+      # listener limit (MAX_CLIENTS+2 is applied inside pcm-sidecar.sh).
+      MAX_CLIENTS: ${MAX_CLIENTS:-4}
+      # The extension -> bridge hop stays on container loopback.
+      BRIDGE_HTTP_ADDR: 127.0.0.1:8765
+    volumes:
+      # Exact profile volume names are preserved. They are external so Compose
+      # can never rename, recreate or silently replace them.
+      - spotify-spike-shared:/run/audiocontrol
+      - spotify-spike-machine:/var/lib/dbus
+      - spotify-spike-cache:/home/spike/.cache/spotify
+      - spotify-spike-config:/home/spike/.config/spotify
+      - spotify-spike-data:/home/spike/.local/share/spotify
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    pids_limit: 512
+    mem_limit: 2g
+    cpus: 2.0
+    healthcheck:
+      test: ["CMD", "/opt/spike/healthcheck.sh"]
+      interval: 30s
+      timeout: 5s
+      start_period: 90s
+      retries: 3
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  control:
+    image: remote-audio-control:${PHASE2_VERSION:?set PHASE2_VERSION in .env}
+    restart: unless-stopped
+    init: true
+    # The shared volume must be initialized (uid/gid 1000:1000, mode 0770)
+    # before the control reads the token or connects to the sockets.
+    depends_on:
+      shared-init:
+        condition: service_completed_successfully
+    # Dedicated identity, distinct from the Spotify runtime's 1000:1000. GID
+    # 1000 is the supplementary group that owns the 0660 shared sockets and
+    # 0640 token.
+    user: "2000:2000"
+    group_add:
+      - "1000"
+    ports:
+      # Host loopback only. Tailscale Serve terminates TLS in front of this.
+      - "127.0.0.1:${CONTROL_PORT:-18090}:8090"
+    environment:
+      APP_ENV: production
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      CONTROL_ADDR: 0.0.0.0:8090
+      CONTROL_TOKEN: ${CONTROL_TOKEN:?set CONTROL_TOKEN in .env}
+      CONTROL_PROVIDER: mpris
+      MPRIS_NAME: org.mpris.MediaPlayer2.spotify
+      # Spotify still runs as UID 1000 inside the Spotify runtime; enforce it.
+      MPRIS_EXPECTED_UID: "1000"
+      MPRIS_REQUIRE_UID: "true"
+      CONTROL_ORIGIN: ${CONTROL_ORIGIN:?set CONTROL_ORIGIN in .env}
+      CONTROL_ALLOWED_HOSTS: ${CONTROL_ALLOWED_HOSTS:?set CONTROL_ALLOWED_HOSTS in .env}
+      # Secure default. The installer writes false only for explicit local
+      # loopback HTTP testing (and compose.dev.yaml defaults to false).
+      CONTROL_COOKIE_SECURE: ${CONTROL_COOKIE_SECURE:-true}
+      DBUS_SESSION_BUS_ADDRESS: unix:path=/run/audiocontrol/bus
+      AUDIO_SOURCE: socket
+      AUDIO_SOCKET: /run/audiocontrol/pcm
+      LIFECYCLE_SOCKET: /run/audiocontrol/lifecycle.sock
+      LIFECYCLE_TOKEN: ${LIFECYCLE_TOKEN:?set LIFECYCLE_TOKEN in .env}
+      # Discovery is optional and explicit. Blank bridge paths keep the
+      # control service in MPRIS-only mode; discovery requires both paths and
+      # DISCOVERY_APPROVED=true (the installer writes all four values).
+      BRIDGE_SOCKET: ${BRIDGE_SOCKET:-}
+      BRIDGE_TOKEN_FILE: ${BRIDGE_TOKEN_FILE:-}
+      DISCOVERY_APPROVED: ${DISCOVERY_APPROVED:-false}
+      CONTROL_MUTATION_RATE: ${CONTROL_MUTATION_RATE:-120}
+      CONTROL_LOGIN_RATE: ${CONTROL_LOGIN_RATE:-5}
+      CONTROL_DISCOVERY_RATE: ${CONTROL_DISCOVERY_RATE:-120}
+      CONTROL_STALE_AFTER: ${CONTROL_STALE_AFTER:-12s}
+      CONTROL_PAIR_TTL: ${CONTROL_PAIR_TTL:-2m}
+      CONTROL_PAIRED_TTL: ${CONTROL_PAIRED_TTL:-720h}
+      CONTROL_PAIR_RATE: ${CONTROL_PAIR_RATE:-10}
+      CONTROL_PAIR_EXCHANGE_RATE: ${CONTROL_PAIR_EXCHANGE_RATE:-10}
+      # Isolated writable credential/session state (never the shared Spotify
+      # sockets/bridge volume). Compose seeds the private volume from the
+      # control image's /var/lib/audiocontrol directory (uid/gid 2000, mode 0700).
+      CONTROL_STATE_FILE: /var/lib/audiocontrol/sessions.json
+      BRIDGE_TIMEOUT: ${BRIDGE_TIMEOUT:-20s}
+      # Keep WebRTC disabled on the bridge-network default. Enabling it requires
+      # the installer-generated host-networking runtime overlay; never set this
+      # to true in this base file.
+      WEBRTC_ENABLED: "false"
+      AUDIO_BITRATE: ${AUDIO_BITRATE:-128}
+      AUDIO_SAMPLE_RATE: ${AUDIO_SAMPLE_RATE:-48000}
+      AUDIO_CHANNELS: ${AUDIO_CHANNELS:-2}
+      MAX_CLIENTS: ${MAX_CLIENTS:-4}
+      WRITE_TIMEOUT: ${WRITE_TIMEOUT:-10s}
+      SHUTDOWN_TIMEOUT: ${SHUTDOWN_TIMEOUT:-10s}
+    volumes:
+      # Read-only crossing point: sockets + rotating bridge token only.
+      - spotify-spike-shared:/run/audiocontrol:ro
+      # Independent private control state (sessions/paired credential metadata).
+      - audiocontrol-state:/var/lib/audiocontrol
+    read_only: true
+    tmpfs:
+      - /tmp:size=32m
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    pids_limit: 192
+    mem_limit: 256m
+    cpus: 1.0
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/audiocontrol", "healthcheck"]
+      interval: 30s
+      timeout: 5s
+      start_period: 30s
+      retries: 3
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+volumes:
+  # Exact profile volume names are preserved. They are external so Compose can
+  # never rename, recreate or silently replace them.
+  spotify-spike-shared:
+    external: true
+    name: spotify-spike-shared
+  spotify-spike-machine:
+    external: true
+    name: spotify-spike-machine
+  spotify-spike-cache:
+    external: true
+    name: spotify-spike-cache
+  spotify-spike-config:
+    external: true
+    name: spotify-spike-config
+  spotify-spike-data:
+    external: true
+    name: spotify-spike-data
+  # Compose-managed private control state (not shared with Spotify/bridge).
+  audiocontrol-state:

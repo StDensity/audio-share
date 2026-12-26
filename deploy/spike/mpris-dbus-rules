@@ -1,0 +1,24 @@
+# xdg-dbus-proxy --call allowlist for the control container.
+#
+# One NAME=RULE per line (the value passed after --call=). Rules are the
+# narrowest set that internal/provider/mpris/mpris.go uses, scoped to the
+# MPRIS object path. They are read by both deploy/spike/start.sh and the
+# integration test in internal/provider/mpris/proxy_integration_test.go so the
+# runtime filter and its verification cannot drift.
+#
+# Calls to the bus itself are not listed: xdg-dbus-proxy has a built-in TALK
+# policy for org.freedesktop.DBus and only forwards the small set of bus
+# methods it knows (Hello, AddMatch/RemoveMatch, GetNameOwner,
+# NameHasOwner, GetConnectionCredentials, ListNames, ...). That is what the
+# control needs to resolve the player owner and verify its UID.
+#
+# Deliberately absent: org.mpris.MediaPlayer2.Quit, .Raise and .OpenUri, and
+# every interface other than Properties and Player at this path.
+org.mpris.MediaPlayer2.spotify=org.freedesktop.DBus.Properties.GetAll@/org/mpris/MediaPlayer2
+org.mpris.MediaPlayer2.spotify=org.freedesktop.DBus.Properties.Get@/org/mpris/MediaPlayer2
+org.mpris.MediaPlayer2.spotify=org.freedesktop.DBus.Properties.Set@/org/mpris/MediaPlayer2
+org.mpris.MediaPlayer2.spotify=org.mpris.MediaPlayer2.Player.Play@/org/mpris/MediaPlayer2
+org.mpris.MediaPlayer2.spotify=org.mpris.MediaPlayer2.Player.Pause@/org/mpris/MediaPlayer2
+org.mpris.MediaPlayer2.spotify=org.mpris.MediaPlayer2.Player.Next@/org/mpris/MediaPlayer2
+org.mpris.MediaPlayer2.spotify=org.mpris.MediaPlayer2.Player.Previous@/org/mpris/MediaPlayer2
+org.mpris.MediaPlayer2.spotify=org.mpris.MediaPlayer2.Player.SetPosition@/org/mpris/MediaPlayer2

@@ -1,0 +1,17 @@
+{
+  "name": "remote-audio-browser-tests",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Playwright browser checks for the Remote Audio control web app",
+  "scripts": {
+    "test": "playwright test -c playwright.control.config.js",
+    "test:control": "playwright test -c playwright.control.config.js",
+    "test:phase5": "playwright test -c playwright.phase5.config.js",
+    "test:release-features": "playwright test -c playwright.release-features.config.js",
+    "test:visual": "playwright test -c playwright.visual.config.js",
+    "install": "playwright install chromium"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.49.0"
+  }
+}
