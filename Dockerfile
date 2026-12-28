@@ -78,7 +78,7 @@ CMD ["go", "test", "-race", "./...", "-count=1"]
 # its shared group (GID 1000) at runtime via compose `group_add`, which is what
 # grants access to the 0660/0640 shared sockets and bridge token. It does not
 # receive the Spotify profile, X11, VNC or CDP.
-FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0 AS control
+FROM debian:trixie-slim@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979 AS control
 
 LABEL org.opencontainers.image.title="remote-audio-control" \
       org.opencontainers.image.description="Now Playing control service for the self-hosted audio streamer" \
