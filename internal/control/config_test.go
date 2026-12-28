@@ -85,6 +85,22 @@ func TestLoadConfigWebRTC(t *testing.T) {
 		t.Fatal("WebRTC must be disabled by default")
 	}
 
+	// Enabling without explicit addresses attempts safe auto-detection of one
+	// tailnet IPv4; when none can be proven it stays disabled with HTTP fallback
+	// rather than failing startup or binding a wildcard.
+	auto := validEnv()
+	auto["WEBRTC_ENABLED"] = "true"
+	cfg, err = LoadConfig(env(auto))
+	if err != nil {
+		t.Fatalf("auto WebRTC config: %v", err)
+	}
+	if cfg.WebRTC.Enabled && (cfg.WebRTC.BindIP == "" || cfg.WebRTC.UDPPort == 0) {
+		t.Fatalf("auto-enabled WebRTC lacks explicit bind/port: %+v", cfg.WebRTC)
+	}
+	if !cfg.WebRTC.Enabled && cfg.WebRTCSkipReason == "" {
+		t.Fatal("auto-skipped WebRTC should record a reason")
+	}
+
 	v := validEnv()
 	v["WEBRTC_ENABLED"] = "true"
 	v["WEBRTC_BIND_IP"] = "100.64.0.10"
@@ -123,6 +139,7 @@ func TestLoadConfigWebRTC(t *testing.T) {
 		{"missing advertise", func(v map[string]string) { delete(v, "WEBRTC_ADVERTISE_IP") }, "WEBRTC_ADVERTISE_IP"},
 		{"missing port", func(v map[string]string) { delete(v, "WEBRTC_UDP_PORT") }, "WEBRTC_UDP_PORT"},
 		{"public bind", func(v map[string]string) { v["WEBRTC_BIND_IP"] = "203.0.113.9" }, "WEBRTC_BIND_IP"},
+		{"mono channels", func(v map[string]string) { v["AUDIO_CHANNELS"] = "1" }, "AUDIO_CHANNELS"},
 		{"public advertise", func(v map[string]string) { v["WEBRTC_ADVERTISE_IP"] = "8.8.8.8" }, "WEBRTC_ADVERTISE_IP"},
 		{"loopback without flag", func(v map[string]string) {
 			v["WEBRTC_BIND_IP"] = "127.0.0.1"
@@ -151,6 +168,121 @@ func TestLoadConfigWebRTC(t *testing.T) {
 				t.Fatalf("LoadConfig() = %v, want error containing %q", err, tc.want)
 			}
 		})
+	}
+}
+
+func stubWebRTCDetection(t *testing.T, tailnetIP, tailnetReason, privateIP, privateReason string) {
+	t.Helper()
+	oldTailnet, oldPrivate := lookupTailnetIPv4, lookupPrivateIPv4
+	lookupTailnetIPv4 = func() (string, string) { return tailnetIP, tailnetReason }
+	lookupPrivateIPv4 = func() (string, string) { return privateIP, privateReason }
+	t.Cleanup(func() {
+		lookupTailnetIPv4, lookupPrivateIPv4 = oldTailnet, oldPrivate
+	})
+}
+
+func TestLoadConfigWebRTCAuto(t *testing.T) {
+	// Auto without a host IP uses a unique visible tailnet IPv4.
+	stubWebRTCDetection(t, "100.64.0.10", "", "", "")
+	v := validEnv()
+	v["WEBRTC_ENABLED"] = "auto"
+	cfg, err := LoadConfig(env(v))
+	if err != nil {
+		t.Fatalf("auto tailnet config: %v", err)
+	}
+	if !cfg.WebRTC.Enabled || !cfg.WebRTC.Auto ||
+		cfg.WebRTC.BindIP != "100.64.0.10" ||
+		cfg.WebRTC.AdvertiseIP != "100.64.0.10" ||
+		cfg.WebRTC.UDPPort != 50123 || cfg.WebRTC.TestLoopback {
+		t.Fatalf("auto tailnet webrtc config = %+v", cfg.WebRTC)
+	}
+
+	// Auto with WEBRTC_HOST_IP binds the discovered private container
+	// address and advertises the configured host tailnet IP.
+	stubWebRTCDetection(t, "100.64.0.10", "", "172.17.0.2", "")
+	v = validEnv()
+	v["WEBRTC_ENABLED"] = "auto"
+	v["WEBRTC_HOST_IP"] = "100.64.10.20"
+	cfg, err = LoadConfig(env(v))
+	if err != nil {
+		t.Fatalf("auto host-ip config: %v", err)
+	}
+	if !cfg.WebRTC.Enabled || !cfg.WebRTC.Auto ||
+		cfg.WebRTC.BindIP != "172.17.0.2" ||
+		cfg.WebRTC.AdvertiseIP != "100.64.10.20" ||
+		cfg.WebRTC.UDPPort != 50123 {
+		t.Fatalf("auto host-ip webrtc config = %+v", cfg.WebRTC)
+	}
+
+	// Missing private container address only skips WebRTC; HTTP startup stays
+	// valid and no fixed port or wildcard bind is configured.
+	stubWebRTCDetection(t, "", "", "", "no unique private container IPv4 is visible; HTTP transport remains available")
+	v = validEnv()
+	v["WEBRTC_ENABLED"] = "auto"
+	v["WEBRTC_HOST_IP"] = "100.64.10.20"
+	cfg, err = LoadConfig(env(v))
+	if err != nil {
+		t.Fatalf("auto host-ip skip config: %v", err)
+	}
+	if cfg.WebRTC.Enabled || cfg.WebRTC.BindIP != "" ||
+		!strings.Contains(cfg.WebRTCSkipReason, "private container IPv4") {
+		t.Fatalf("auto host-ip skip = %+v / %q", cfg.WebRTC, cfg.WebRTCSkipReason)
+	}
+
+	// Missing visible tailnet without WEBRTC_HOST_IP also skips cleanly.
+	stubWebRTCDetection(t, "", "no unique tailnet IPv4 is visible to this container; HTTP transport remains available", "172.17.0.2", "")
+	v = validEnv()
+	v["WEBRTC_ENABLED"] = "auto"
+	cfg, err = LoadConfig(env(v))
+	if err != nil {
+		t.Fatalf("auto tailnet skip config: %v", err)
+	}
+	if cfg.WebRTC.Enabled || !strings.Contains(cfg.WebRTCSkipReason, "tailnet IPv4") {
+		t.Fatalf("auto tailnet skip = %+v / %q", cfg.WebRTC, cfg.WebRTCSkipReason)
+	}
+
+	// Explicit off stays off even when a host IP is supplied.
+	stubWebRTCDetection(t, "100.64.0.10", "", "172.17.0.2", "")
+	v = validEnv()
+	v["WEBRTC_ENABLED"] = "false"
+	v["WEBRTC_HOST_IP"] = "100.64.10.20"
+	cfg, err = LoadConfig(env(v))
+	if err != nil {
+		t.Fatalf("explicit off config: %v", err)
+	}
+	if cfg.WebRTC.Enabled || cfg.WebRTC.Auto {
+		t.Fatalf("explicit off webrtc config = %+v", cfg.WebRTC)
+	}
+
+	// Invalid host IPs fail configuration validation instead of publishing or
+	// binding an unsafe address.
+	for _, host := range []string{"8.8.8.8", "0.0.0.0", "127.0.0.1", "::1", "not-an-ip", "100.64.0"} {
+		v = validEnv()
+		v["WEBRTC_ENABLED"] = "auto"
+		v["WEBRTC_HOST_IP"] = host
+		if _, err := LoadConfig(env(v)); err == nil || !strings.Contains(err.Error(), "WEBRTC_HOST_IP") {
+			t.Fatalf("WEBRTC_HOST_IP=%q error = %v, want WEBRTC_HOST_IP error", host, err)
+		}
+	}
+
+	// Auto cannot silently mix with explicit network settings.
+	v = validEnv()
+	v["WEBRTC_ENABLED"] = "auto"
+	v["WEBRTC_BIND_IP"] = "100.64.0.10"
+	v["WEBRTC_ADVERTISE_IP"] = "100.64.0.10"
+	v["WEBRTC_UDP_PORT"] = "7887"
+	if _, err := LoadConfig(env(v)); err == nil || !strings.Contains(err.Error(), "WEBRTC_ENABLED=auto") {
+		t.Fatalf("auto with explicit network settings error = %v", err)
+	}
+
+	// Explicit strict config still rejects a private bind address.
+	v = validEnv()
+	v["WEBRTC_ENABLED"] = "true"
+	v["WEBRTC_BIND_IP"] = "172.17.0.2"
+	v["WEBRTC_ADVERTISE_IP"] = "100.64.0.10"
+	v["WEBRTC_UDP_PORT"] = "50123"
+	if _, err := LoadConfig(env(v)); err == nil || !strings.Contains(err.Error(), "WEBRTC_BIND_IP") {
+		t.Fatalf("strict private bind error = %v", err)
 	}
 }
 
@@ -321,25 +453,30 @@ func TestLoadConfigDiscoveryApproval(t *testing.T) {
 		"BRIDGE_TOKEN_FILE":     "/run/audiocontrol/bridge.token",
 	}
 
-	if _, err := LoadConfig(env(production)); err == nil || !strings.Contains(err.Error(), "DISCOVERY_APPROVED") {
-		t.Fatalf("production discovery without approval: %v", err)
-	}
-
-	production["DISCOVERY_APPROVED"] = "true"
+	// In production, bridge paths without DISCOVERY_APPROVED remain gated off
+	// at runtime until the first-run setup acknowledgement (or legacy explicit
+	// approval) enables discovery.
 	cfg, err := LoadConfig(env(production))
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("production discovery pending setup: %v", err)
 	}
-	if !cfg.DiscoveryApproved || cfg.BridgeSocket == "" {
-		t.Fatalf("approved discovery config = %+v", cfg)
-	}
-
-	production["DISCOVERY_APPROVED"] = "sometimes"
-	if _, err := LoadConfig(env(production)); err == nil || !strings.Contains(err.Error(), "DISCOVERY_APPROVED") {
-		t.Fatalf("invalid approval flag: %v", err)
+	if cfg.DiscoveryApproved || !cfg.BridgeEnabled || cfg.BridgeSocket == "" {
+		t.Fatalf("pending discovery config = %+v", cfg)
 	}
 
-	// MPRIS-only production mode needs no discovery approval.
+	// An explicit legacy false stays disabled at runtime (no silent upgrade).
+	// Legacy MPRIS-only production mode (ENABLE_BRIDGE=0) ignores defaulted
+	// bridge paths and needs no discovery approval.
+	production["ENABLE_BRIDGE"] = "0"
+	production["DISCOVERY_APPROVED"] = "false"
+	cfg, err = LoadConfig(env(production))
+	if err != nil {
+		t.Fatalf("MPRIS-only production mode: %v", err)
+	}
+	if cfg.BridgeSocket != "" || cfg.BridgeTokenFile != "" || cfg.BridgeEnabled {
+		t.Fatalf("MPRIS-only config = %+v", cfg)
+	}
+	delete(production, "ENABLE_BRIDGE")
 	delete(production, "DISCOVERY_APPROVED")
 	delete(production, "BRIDGE_SOCKET")
 	delete(production, "BRIDGE_TOKEN_FILE")

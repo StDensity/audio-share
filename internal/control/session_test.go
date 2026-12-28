@@ -18,6 +18,7 @@ type sessionBridgeFixture struct {
 	authenticated bool
 	httpStatus    int
 	sessionCalls  int
+	delay         time.Duration
 }
 
 func (f *sessionBridgeFixture) handler() http.Handler {
@@ -39,6 +40,9 @@ func (f *sessionBridgeFixture) handler() http.Handler {
 		status, known, authenticated := f.httpStatus, f.known, f.authenticated
 		f.mu.Unlock()
 
+		if f.delay > 0 {
+			time.Sleep(f.delay)
+		}
 		if status != 0 {
 			w.WriteHeader(status)
 			_, _ = w.Write([]byte(`{"ok":false,"error":"session probe unavailable"}`))
@@ -146,6 +150,44 @@ func TestControlAuthenticatedSessionWithoutTrackClearsLogin(t *testing.T) {
 	agent.mu.Unlock()
 	if qrCalls != 0 {
 		t.Fatalf("agent QR captures = %d, want 0", qrCalls)
+	}
+}
+
+func TestProfileStartupKeepsCheckingForConfirmation(t *testing.T) {
+	fixture := &sessionBridgeFixture{httpStatus: http.StatusServiceUnavailable}
+	srv, _, agent := newSessionTestServer(t, fixture)
+	agent.mu.Lock()
+	agent.profileStarting = true
+	agent.mu.Unlock()
+	client := newClient()
+	login(t, client, srv.URL, "test-control-token-123456")
+	state := decodeState(t, request(t, client, http.MethodGet, srv.URL+"/api/state", "", nil))
+	if state.Playback != PlaybackStarting || state.SessionAuthenticated {
+		t.Fatal("expected pending startup without claiming authentication")
+	}
+	fixture.setStatus(0, true, true)
+	time.Sleep(sessionUnknownTTL + 50*time.Millisecond)
+	state = decodeState(t, request(t, client, http.MethodGet, srv.URL+"/api/state", "", nil))
+	if state.Playback != PlaybackReady || !state.SessionAuthenticated {
+		t.Fatal("expected automatic transition to ready once the bridge confirms sign-in")
+	}
+}
+
+func TestControlSlowApprovedSessionLeavesQR(t *testing.T) {
+	// A cold extension may need several poll intervals to answer after approval.
+	fixture := &sessionBridgeFixture{known: true, authenticated: true, delay: 1200 * time.Millisecond}
+	srv, _, agent := newSessionTestServer(t, fixture)
+	client := newClient()
+	login(t, client, srv.URL, "test-control-token-123456")
+	resp := request(t, client, http.MethodGet, srv.URL+"/api/login/qr", "", nil)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusConflict {
+		t.Fatalf("approved session still served QR: HTTP %d", resp.StatusCode)
+	}
+	agent.mu.Lock()
+	defer agent.mu.Unlock()
+	if agent.qrCalls != 0 {
+		t.Fatalf("captured QR %d times after approval", agent.qrCalls)
 	}
 }
 

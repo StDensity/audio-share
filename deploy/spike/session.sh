@@ -26,8 +26,12 @@ export BRIDGE_HTTP_ADDR="${BRIDGE_HTTP_ADDR:-127.0.0.1:8765}"
 
 PLAN=/tmp/spike-session.plan
 
+if [ -z "${LIFECYCLE_TOKEN:-}" ] && [ -r "${LIFECYCLE_TOKEN_FILE:-$SHARED/lifecycle.token}" ]; then
+    IFS= read -r LIFECYCLE_TOKEN < "${LIFECYCLE_TOKEN_FILE:-$SHARED/lifecycle.token}" || true
+    LIFECYCLE_TOKEN="${LIFECYCLE_TOKEN%$'\r'}"
+fi
 if [ -z "${LIFECYCLE_TOKEN:-}" ]; then
-    echo "[session] FATAL: LIFECYCLE_TOKEN is required for the lifecycle agent" >&2
+    echo "[session] FATAL: LIFECYCLE_TOKEN is required for the lifecycle agent (or provide LIFECYCLE_TOKEN_FILE)" >&2
     exit 1
 fi
 export LIFECYCLE_TOKEN

@@ -1,15 +1,14 @@
 name: audio-share-dev
 
 # Local Spotify stack with its own images, profile, sessions and sockets.
-# DEV_ settings keep installer credentials out of development containers.
-# Build the clean Spotify base image once before starting:
-#   docker build -f deploy/spike/Dockerfile -t spotify-spike:dev .
+# DEV_ settings keep production credentials out of development containers.
+# Build and start from the repository root:
 #   docker compose -f compose.dev.yaml up --build -d
 #
 # The development defaults are for localhost only; never expose this stack to a
-# LAN, tailnet or the internet. MPRIS-only remains the default and WebRTC stays
-# disabled on the bridge network. For a hardened deployment use compose.yaml
-# with scripts/remote-audio.
+# LAN, tailnet or the internet. Discovery is enabled with development tokens and
+# WebRTC stays disabled on the bridge network. For a hardened deployment use
+# compose.yaml.
 services:
   shared-init:
     image: debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
@@ -50,11 +49,13 @@ services:
         max-file: "3"
 
   spotify:
+    image: spotify-spicetify:dev
+    pull_policy: never
     build:
       context: .
       dockerfile: deploy/spicetify/Dockerfile
       args:
-        BASE_IMAGE: spotify-spike:dev
+        VERSION: dev
     restart: unless-stopped
     init: true
     stop_grace_period: 45s
@@ -63,7 +64,7 @@ services:
       shared-init:
         condition: service_completed_successfully
     environment:
-      ENABLE_BRIDGE: ${DEV_ENABLE_BRIDGE:-0}
+      ENABLE_BRIDGE: ${DEV_ENABLE_BRIDGE:-1}
       LIFECYCLE_TOKEN: ${DEV_LIFECYCLE_TOKEN:-dev-insecure-lifecycle-token-change-me}
       SPOTIFY_IDLE_TIMEOUT: ${DEV_SPOTIFY_IDLE_TIMEOUT:-30m}
       MAX_CLIENTS: ${DEV_MAX_CLIENTS:-4}
@@ -94,11 +95,13 @@ services:
         max-file: "3"
 
   control:
+    image: remote-audio-control:dev
+    pull_policy: never
     build:
       context: .
       target: control
       args:
-        VERSION: development
+        VERSION: dev
     restart: unless-stopped
     init: true
     depends_on:
@@ -128,9 +131,9 @@ services:
       AUDIO_SOCKET: /run/audiocontrol/pcm
       LIFECYCLE_SOCKET: /run/audiocontrol/lifecycle.sock
       LIFECYCLE_TOKEN: ${DEV_LIFECYCLE_TOKEN:-dev-insecure-lifecycle-token-change-me}
-      BRIDGE_SOCKET: ${DEV_BRIDGE_SOCKET:-}
-      BRIDGE_TOKEN_FILE: ${DEV_BRIDGE_TOKEN_FILE:-}
-      DISCOVERY_APPROVED: ${DEV_DISCOVERY_APPROVED:-false}
+      BRIDGE_SOCKET: ${DEV_BRIDGE_SOCKET:-/run/audiocontrol/bridge.sock}
+      BRIDGE_TOKEN_FILE: ${DEV_BRIDGE_TOKEN_FILE:-/run/audiocontrol/bridge.token}
+      DISCOVERY_APPROVED: ${DEV_DISCOVERY_APPROVED:-true}
       CONTROL_MUTATION_RATE: ${DEV_CONTROL_MUTATION_RATE:-120}
       CONTROL_LOGIN_RATE: ${DEV_CONTROL_LOGIN_RATE:-5}
       CONTROL_DISCOVERY_RATE: ${DEV_CONTROL_DISCOVERY_RATE:-120}

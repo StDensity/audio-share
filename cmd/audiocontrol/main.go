@@ -29,7 +29,7 @@ import (
 )
 
 // version is overridden at build time with -ldflags "-X main.version=...".
-var version = "0.1.0-dev"
+var version = "dev"
 
 func main() {
 	if len(os.Args) > 1 && os.Args[1] == "healthcheck" {
@@ -70,6 +70,9 @@ func run() error {
 	)
 	if cfg.Env == config.EnvProduction && !cfg.SecureCookies {
 		logger.Warn("CONTROL_COOKIE_SECURE=false in production: control cookies will be sent over plain HTTP")
+	}
+	if cfg.WebRTCSkipReason != "" {
+		logger.Warn("WebRTC auto-configuration skipped; HTTP transport remains available", "reason", cfg.WebRTCSkipReason)
 	}
 	if cfg.StateFile == "" {
 		logger.Warn("CONTROL_STATE_FILE is not set: revocable sessions and paired credentials are in-memory only")

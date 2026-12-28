@@ -34,7 +34,11 @@ var (
 
 // Config is the validated network/security configuration for the prototype.
 type Config struct {
-	Enabled      bool
+	Enabled bool
+	// Auto marks best-effort automatic configuration. Auto may bind a
+	// discovered private container IPv4 and advertise a different tailnet
+	// IPv4 through the Pion address rewrite; bind failures degrade to HTTP.
+	Auto         bool
 	BindIP       string
 	AdvertiseIP  string
 	UDPPort      int
@@ -54,6 +58,26 @@ var (
 	tailnetPrefix  = &net.IPNet{IP: net.IPv4(100, 64, 0, 0), Mask: net.CIDRMask(10, 32)}
 	loopbackPrefix = &net.IPNet{IP: net.IPv4(127, 0, 0, 0), Mask: net.CIDRMask(8, 32)}
 )
+
+// BindError reports that the WebRTC UDP socket could not be bound. Auto mode
+// degrades to HTTP on this operational failure; explicit config still fails
+// startup.
+type BindError struct {
+	Addr string
+	Err  error
+}
+
+func (e *BindError) Error() string {
+	return fmt.Sprintf("webrtc: bind UDP %s: %v", e.Addr, e.Err)
+}
+
+func (e *BindError) Unwrap() error { return e.Err }
+
+// IsBindError reports whether err is a UDP bind failure.
+func IsBindError(err error) bool {
+	var target *BindError
+	return errors.As(err, &target)
+}
 
 // Validate verifies the WebRTC network configuration. It is intentionally
 // strict: enabling the feature requires explicit bind/advertise IPv4 addresses
@@ -97,6 +121,15 @@ func (c Config) validateNetwork() (net.IP, net.IP, error) {
 		}
 		return bind, advertise, nil
 	}
+	if c.Auto {
+		if !tailnetPrefix.Contains(advertise) {
+			return nil, nil, fmt.Errorf("WEBRTC_ADVERTISE_IP must be an explicit tailnet IPv4 in 100.64.0.0/10")
+		}
+		if !tailnetPrefix.Contains(bind) && !isPrivateIPv4(bind) {
+			return nil, nil, fmt.Errorf("WEBRTC_BIND_IP must be a tailnet or private container IPv4 in Auto mode")
+		}
+		return bind, advertise, nil
+	}
 	if !tailnetPrefix.Contains(bind) {
 		return nil, nil, fmt.Errorf("WEBRTC_BIND_IP must be an explicit tailnet IPv4 in 100.64.0.0/10")
 	}
@@ -104,6 +137,11 @@ func (c Config) validateNetwork() (net.IP, net.IP, error) {
 		return nil, nil, fmt.Errorf("WEBRTC_ADVERTISE_IP must be an explicit tailnet IPv4 in 100.64.0.0/10")
 	}
 	return bind, advertise, nil
+}
+
+func isPrivateIPv4(ip net.IP) bool {
+	v4 := ip.To4()
+	return v4 != nil && v4.IsPrivate()
 }
 
 func parseIPv4(name, raw string) (net.IP, error) {

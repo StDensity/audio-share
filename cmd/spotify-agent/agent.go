@@ -30,13 +30,14 @@ const maxErrorLength = 400
 
 // Status is the JSON body returned by /status, /start, /stop and /touch.
 type Status struct {
-	State         State  `json:"state"`
-	Since         string `json:"since"`
-	LastActivity  string `json:"lastActivity,omitempty"`
-	IdleTimeoutMs int64  `json:"idleTimeoutMs"`
-	ColdStartMs   int64  `json:"coldStartMs,omitempty"`
-	Error         string `json:"error,omitempty"`
-	PID           int    `json:"pid,omitempty"`
+	ProfileStarting bool   `json:"profileStarting,omitempty"`
+	State           State  `json:"state"`
+	Since           string `json:"since"`
+	LastActivity    string `json:"lastActivity,omitempty"`
+	IdleTimeoutMs   int64  `json:"idleTimeoutMs"`
+	ColdStartMs     int64  `json:"coldStartMs,omitempty"`
+	Error           string `json:"error,omitempty"`
+	PID             int    `json:"pid,omitempty"`
 }
 
 // Options are the Agent's dependencies. Launcher and Probe are required; Clock
@@ -64,6 +65,7 @@ type Agent struct {
 	logger   *slog.Logger
 
 	mu           sync.Mutex
+	lastLoginQR  time.Time
 	state        State
 	since        time.Time
 	lastActivity time.Time
@@ -117,8 +119,16 @@ func New(opts Options) (*Agent, error) {
 // lastActivity, so background status polling cannot keep Spotify alive.
 func (a *Agent) Status() Status {
 	a.mu.Lock()
-	defer a.mu.Unlock()
-	return a.statusLocked()
+	st, shown := a.statusLocked(), a.lastLoginQR
+	a.mu.Unlock()
+	// On first sign-in Spotify creates its profile before the extension can
+	// answer. Only inspect the directory timestamp, never names or credentials.
+	// A pre-existing profile or an expired hint must not hide a login prompt.
+	if st.State == StateReady && !shown.IsZero() && a.clock.Now().Sub(shown) < 90*time.Second {
+		info, err := os.Stat(a.loginQR.usersDir)
+		st.ProfileStarting = err == nil && info.IsDir() && info.ModTime().After(shown)
+	}
+	return st
 }
 
 // Adopt verifies a Spotify process left behind by a previous agent (for example
@@ -240,6 +250,9 @@ func (a *Agent) CaptureLoginQR(ctx context.Context) (loginQR, error) {
 	if !required {
 		return loginQR{}, errLoginQRNotReady
 	}
+	a.mu.Lock()
+	a.lastLoginQR = a.clock.Now()
+	a.mu.Unlock()
 	return qr, nil
 }
 
@@ -465,6 +478,7 @@ func (a *Agent) markReadyIfStarting(rh *runHandle, requestedAt time.Time) bool {
 	}
 	now := a.clock.Now()
 	a.state = StateReady
+	a.lastLoginQR = time.Time{}
 	a.since = now
 	a.errMsg = ""
 	a.coldStartMs = now.Sub(requestedAt).Milliseconds()

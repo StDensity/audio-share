@@ -1,12 +1,13 @@
 # Locally built Spotify Desktop runtime
 
-This image is the locally built Spotify Desktop runtime used by Remote Audio's
-optional self-hosting setup. It contains Xvfb, the desktop Spotify client, a
-capture sidecar and the on-demand x11vnc/websockify temporary desktop viewer
-used only through the agent's authenticated desktop session. It uses
-terms-sensitive third-party software, is not vendor-supported, and this
-repository does not redistribute Spotify binaries or built images. Keep the
-image private; do not expose it to a LAN or tailnet.
+`deploy/spicetify/Dockerfile` builds the Spotify Desktop runtime with Spicetify.
+The `deploy/spike/` directory holds its runtime scripts. The
+runtime contains Xvfb, the desktop Spotify client, a capture sidecar and the
+on-demand x11vnc/websockify temporary desktop viewer used only through the
+agent's authenticated desktop session. It uses terms-sensitive third-party
+software, is not vendor-supported, and this repository does not redistribute
+Spotify binaries or built images. Keep the image private; do not expose it to a
+LAN or tailnet.
 
 ## What it exposes
 
@@ -43,7 +44,7 @@ Pulse socket, the Spotify profile, X11, the RFB password file or CDP.
 From the repository root:
 
 ```sh
-docker build -f deploy/spike/Dockerfile -t spotify-spike:dev .
+docker compose -f compose.dev.yaml build spotify
 ```
 
 The build pins the Debian base, Spotify `.deb` version/SHA256 and builds the
@@ -51,7 +52,7 @@ lifecycle agent from `cmd/spotify-agent`.
 
 ## First run
 
-From the repository root, start the development stack after building the base image. Compose initializes the shared socket directory and creates a separate Spotify profile for development.
+From the repository root, build and start the development stack. Compose initializes the shared socket directory and creates a separate Spotify profile for development.
 
 ```sh
 docker compose -f compose.dev.yaml up --build -d

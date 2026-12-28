@@ -361,6 +361,37 @@ func TestLoginQREndpoint(t *testing.T) {
 	launcher.lastProcess().exit(nil)
 }
 
+func TestNewProfileAfterQRSignalsStartupTemporarily(t *testing.T) {
+	clock := newFakeClock()
+	probe := &fakeProbe{ready: true}
+	agent := newTestAgent(t, newFakeLauncher(), probe, clock)
+	agent.loginQR = newLoginQRProvider(writeLoginQRScript(t, "https://spotify.com/pair?code=ABC123"))
+	users := filepath.Join(t.TempDir(), "Users")
+	agent.loginQR.usersDir = users
+	startReady(t, agent, probe)
+	probe.setLoginRequired(true)
+	if _, err := agent.CaptureLoginQR(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if agent.Status().ProfileStarting {
+		t.Fatal("a QR alone must not signal profile creation")
+	}
+	if err := os.Mkdir(users, 0700); err != nil {
+		t.Fatal(err)
+	}
+	clock.Advance(time.Second)
+	if err := os.Chtimes(users, clock.Now(), clock.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if !agent.Status().ProfileStarting {
+		t.Fatal("new profile after QR should signal startup before the extension connects")
+	}
+	clock.Advance(91 * time.Second)
+	if agent.Status().ProfileStarting {
+		t.Fatal("profile hint must expire if sign-in cannot be confirmed")
+	}
+}
+
 func TestLoginQRWithoutScriptIsUnavailable(t *testing.T) {
 	clock := newFakeClock()
 	probe := &fakeProbe{ready: true, loginRequired: true}

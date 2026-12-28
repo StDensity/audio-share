@@ -70,6 +70,50 @@ func TestConfigValidate(t *testing.T) {
 	}
 }
 
+func TestConfigValidateAuto(t *testing.T) {
+	auto := Config{
+		Enabled:     true,
+		Auto:        true,
+		BindIP:      "172.17.0.2",
+		AdvertiseIP: "100.64.10.20",
+		UDPPort:     50123,
+	}
+	if err := auto.Validate("production"); err != nil {
+		t.Fatalf("auto private bind config: %v", err)
+	}
+	// Binding the private container address never widens remote ICE sources.
+	if auto.allowedRemoteIP(net.ParseIP("172.17.0.2")) || !auto.allowedRemoteIP(net.ParseIP("100.64.10.21")) {
+		t.Fatal("auto remote IP policy must stay tailnet-only")
+	}
+
+	bad := []struct {
+		name string
+		cfg  Config
+		want string
+	}{
+		{"public bind", Config{Enabled: true, Auto: true, BindIP: "203.0.113.5", AdvertiseIP: "100.64.10.20", UDPPort: 50123}, "WEBRTC_BIND_IP"},
+		{"wildcard bind", Config{Enabled: true, Auto: true, BindIP: "0.0.0.0", AdvertiseIP: "100.64.10.20", UDPPort: 50123}, "unicast"},
+		{"loopback bind", Config{Enabled: true, Auto: true, BindIP: "127.0.0.1", AdvertiseIP: "100.64.10.20", UDPPort: 50123}, "WEBRTC_BIND_IP"},
+		{"public advertise", Config{Enabled: true, Auto: true, BindIP: "172.17.0.2", AdvertiseIP: "8.8.8.8", UDPPort: 50123}, "WEBRTC_ADVERTISE_IP"},
+		{"wildcard advertise", Config{Enabled: true, Auto: true, BindIP: "172.17.0.2", AdvertiseIP: "0.0.0.0", UDPPort: 50123}, "unicast"},
+		{"missing port", Config{Enabled: true, Auto: true, BindIP: "172.17.0.2", AdvertiseIP: "100.64.10.20"}, "WEBRTC_UDP_PORT"},
+		{"prod loopback", Config{Enabled: true, Auto: true, BindIP: "127.0.0.1", AdvertiseIP: "127.0.0.1", UDPPort: 50123, TestLoopback: true}, "APP_ENV=development"},
+	}
+	for _, tc := range bad {
+		t.Run(tc.name, func(t *testing.T) {
+			if err := tc.cfg.Validate("production"); err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("Validate() = %v, want error containing %q", err, tc.want)
+			}
+		})
+	}
+
+	// Explicit strict config still does not accept a private bind address.
+	strict := Config{Enabled: true, BindIP: "172.17.0.2", AdvertiseIP: "100.64.10.20", UDPPort: 50123}
+	if err := strict.Validate("production"); err == nil || !strings.Contains(err.Error(), "WEBRTC_BIND_IP") {
+		t.Fatalf("strict private bind error = %v", err)
+	}
+}
+
 const validOffer = "v=0\r\n" +
 	"o=- 1 1 IN IP4 127.0.0.1\r\n" +
 	"s=-\r\n" +

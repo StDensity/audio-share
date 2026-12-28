@@ -86,14 +86,14 @@ and `Content-Type`.
 
 ## Build
 
-Build the clean base image first, then this one:
+Build the combined runtime image from the repository root:
 
 ```sh
-docker build -f deploy/spike/Dockerfile -t spotify-spike:dev .
 docker build -f deploy/spicetify/Dockerfile -t spotify-spicetify:dev .
 ```
 
-The second build downloads the pinned Spicetify CLI, verifies and installs the
+`compose.dev.yaml` builds the same image with the `dev` tag and binary version;
+`compose.yaml` uses the `prod` tag/version. The build downloads the pinned Spicetify CLI, verifies and installs the
 official Marketplace v1.0.12 release zip (`marketplace.zip`, SHA-256 pinned in
 the Dockerfile), then applies both the mandatory `remote-bridge.js` and the
 Marketplace custom app once as the `spike` user. All of this happens at build

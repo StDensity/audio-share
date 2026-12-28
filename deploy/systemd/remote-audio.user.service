@@ -1,8 +1,8 @@
 [Unit]
 # Optional rootless user unit for the privately self-hosted Spotify/control
 # stack. This runs locally built, terms-sensitive third-party components;
-# review the terms and distribution cautions in deploy/phase2/README.md before
-# enabling it.
+# review the terms and distribution cautions in
+# docs/integrations-and-terms.md before enabling it.
 # The %h/projects/remote-audio path is illustrative. Before installing, replace
 # all three occurrences below (RequiresMountsFor, WorkingDirectory and
 # EnvironmentFile) with the local checkout path containing the built local
@@ -11,7 +11,7 @@
 #   loginctl enable-linger <user>
 # Then, as that user:
 #   systemctl --user daemon-reload
-#   systemctl --user enable --now remote-audio-phase2.service
+#   systemctl --user enable --now remote-audio.service
 Description=Remote Audio Spotify/control stack (rootless)
 After=default.target network-online.target docker.service
 Wants=network-online.target
@@ -26,10 +26,10 @@ EnvironmentFile=-%h/projects/remote-audio/.env
 # Rootless Docker may not be ready immediately at boot; wait briefly instead of
 # failing the oneshot unit. Do not add the account to the docker group.
 ExecStartPre=/bin/sh -c 'for i in $(seq 1 60); do /usr/bin/docker info >/dev/null 2>&1 && exit 0; sleep 2; done; echo "rootless docker not ready" >&2; exit 1'
-# Runs pre-built images only; never rebuild during boot. The base compose.yaml
-# uses the generated overlay only when the installer explicitly enables WebRTC.
-ExecStart=/bin/sh -c 'if [ "$$REMOTE_AUDIO_WEBRTC_MODE" = enabled ]; then exec /usr/bin/docker compose -f compose.yaml -f .remote-audio.runtime.yaml up -d --no-build; fi; exec /usr/bin/docker compose -f compose.yaml up -d --no-build'
-ExecStop=/bin/sh -c 'if [ "$$REMOTE_AUDIO_WEBRTC_MODE" = enabled ]; then exec /usr/bin/docker compose -f compose.yaml -f .remote-audio.runtime.yaml down; fi; exec /usr/bin/docker compose -f compose.yaml down'
+# Runs pre-built images only; never rebuild during boot.
+ExecStart=/usr/bin/docker compose -f compose.yaml up -d --no-build
+# `down` removes containers/networks only; the named profile volumes remain.
+ExecStop=/usr/bin/docker compose -f compose.yaml down
 TimeoutStartSec=300
 
 [Install]

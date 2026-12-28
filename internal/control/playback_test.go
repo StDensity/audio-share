@@ -17,6 +17,20 @@ func connectedSnapshot(playing bool, caps provider.Capabilities, track provider.
 	}
 }
 
+func TestProfileStartupIsNotAuthentication(t *testing.T) {
+	snap := connectedSnapshot(false, provider.Capabilities{}, provider.Track{})
+	lifecycle := LifecycleStatus{State: LifecycleReady, ProfileStarting: true}
+	for session, want := range map[sessionStatus]string{
+		sessionUnknown:         PlaybackStarting,
+		sessionAuthenticated:   PlaybackReady,
+		sessionUnauthenticated: PlaybackLoginRequired,
+	} {
+		if got := derivePlayback(snap, lifecycle, session); got != want {
+			t.Errorf("session %v got %q want %q", session, got, want)
+		}
+	}
+}
+
 func TestDerivePlayback(t *testing.T) {
 	caps := provider.Capabilities{Play: true, Pause: true, Next: true, Previous: true, Seek: true, Volume: true, Repeat: true}
 	noCaps := provider.Capabilities{}

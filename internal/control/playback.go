@@ -27,9 +27,8 @@ const (
 //
 // A stopped player with no transport capabilities looks the same on the login
 // screen and after a successful sign-in with no current item. The control only
-// leaves login_required for that shape when the bridge's authenticated-session
-// probe returns a positive signal; an unknown or negative probe preserves the
-// login overlay.
+// reports ready only after the bridge confirms the session. A new profile
+// after QR display can indicate startup while confirmation is pending.
 //
 // A playing player is reported as playing even if CanPlay is false, because
 // non-seekable items such as ads can still be in progress.
@@ -52,6 +51,9 @@ func derivePlayback(snap provider.Snapshot, lifecycle LifecycleStatus, session s
 		return PlaybackPlaying
 	}
 	if snap.Stopped && !snap.Capabilities.Play && !snap.Capabilities.Pause && session != sessionAuthenticated {
+		if lifecycle.ProfileStarting && session == sessionUnknown {
+			return PlaybackStarting
+		}
 		return PlaybackLoginRequired
 	}
 	if snap.Track.TrackID == "" && strings.TrimSpace(snap.Track.Title) == "" {

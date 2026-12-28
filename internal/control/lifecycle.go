@@ -28,13 +28,14 @@ const (
 
 // LifecycleStatus is the agent's view of the Spotify process.
 type LifecycleStatus struct {
-	State         string    `json:"state"`
-	Since         time.Time `json:"since,omitempty"`
-	LastActivity  time.Time `json:"lastActivity,omitempty"`
-	IdleTimeoutMs int64     `json:"idleTimeoutMs,omitempty"`
-	ColdStartMs   int64     `json:"coldStartMs,omitempty"`
-	Error         string    `json:"error,omitempty"`
-	PID           int       `json:"pid,omitempty"`
+	ProfileStarting bool      `json:"profileStarting,omitempty"`
+	State           string    `json:"state"`
+	Since           time.Time `json:"since,omitempty"`
+	LastActivity    time.Time `json:"lastActivity,omitempty"`
+	IdleTimeoutMs   int64     `json:"idleTimeoutMs,omitempty"`
+	ColdStartMs     int64     `json:"coldStartMs,omitempty"`
+	Error           string    `json:"error,omitempty"`
+	PID             int       `json:"pid,omitempty"`
 }
 
 // lifecycleClient talks to the in-container agent over a Unix socket. It never

@@ -24,10 +24,12 @@ npm run typecheck
 npm run build
 ```
 
-For the self-hosting CLI (mocked; no live Docker/Tailscale changes):
+For Docker Compose and release files:
 
 ```sh
-bash tests/cli/remote-audio-test.sh
+docker compose config --quiet
+docker compose -f compose.dev.yaml config --quiet
+node --test tests/compose/compose.test.mjs scripts/render-portable-compose.test.mjs
 ```
 
 For Android (JDK 17 and Android SDK Platform 35):

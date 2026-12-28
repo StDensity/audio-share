@@ -217,6 +217,75 @@ describe("web onboarding", () => {
     expect(toggle).toHaveBeenCalledTimes(1);
   });
 
+  test.each([200, 409, 503])("closes Spotify login after approval when the QR disappears (%i)", async (status) => {
+    let approved = false;
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+      if (url === "/api/login/qr") return approved
+        ? response({ image: "" }, status)
+        : response({ image: "fixture" });
+      if (url === "/api/state") return response(state({ sessionAuthenticated: true }));
+      return response({});
+    }));
+    const store = setupOnboarding({ state: state({ playback: "login_required" }) });
+    render(<ControlContext.Provider value={store}><LoginOverlay /></ControlContext.Provider>);
+    await waitFor(() => expect(store.loginQR.image).toContain("fixture"));
+    approved = true;
+    await act(async () => { await store.loadLoginQR(); });
+    expect(store.loginRequired).toBe(false);
+    expect(document.querySelector("#login-overlay")?.hasAttribute("hidden")).toBe(true);
+    expect(store.loginQR.retryVisible).toBe(false);
+  });
+
+  test("checks for delayed approval after a displayed QR disappears without retrying the image", async () => {
+    let codes = 0;
+    let checks = 0;
+    const pending = state({ playback: "login_required" });
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+      if (url === "/api/login/qr") return ++codes === 1
+        ? response({ image: "fixture", loginUrl: "https://spotify.com/pair" })
+        : response({}, 503);
+      if (url === "/api/state") return response(++checks === 1 ? pending : state({ sessionAuthenticated: true }));
+      return response({});
+    }));
+    const store = setupOnboarding({ state: pending });
+    await waitFor(() => expect(store.loginQR.image).toContain("fixture"));
+    vi.useFakeTimers();
+    try {
+      await store.loadLoginQR();
+      expect(store.loginQR.loginUrl).toBe("");
+      expect(store.loginQR.status).toContain("Checking");
+      expect(store.loginQR.retryVisible).toBe(false);
+      await vi.advanceTimersByTimeAsync(1100);
+      expect(store.loginRequired).toBe(false);
+      expect(codes).toBe(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test("keeps the retry action when Spotify still requires login", async () => {
+    const pending = state({ playback: "login_required" });
+    vi.stubGlobal("fetch", vi.fn(async (url: string) =>
+      url === "/api/state" ? response(pending) : response({}, 503),
+    ));
+    const store = setupOnboarding({ state: pending });
+    await waitFor(() => expect(store.loginQR.retryVisible).toBe(true));
+    expect(store.loginRequired).toBe(true);
+  });
+
+  test("a delayed QR failure cannot reopen login after a signed-in event", async () => {
+    let finish!: (value: Response) => void;
+    const delayed = new Promise<Response>((resolve) => { finish = resolve; });
+    vi.stubGlobal("fetch", vi.fn(async (url: string) =>
+      url === "/api/login/qr" ? delayed : response({}),
+    ));
+    const store = setupOnboarding({ state: state({ playback: "login_required" }) });
+    store.applyState(state({ sessionAuthenticated: true }));
+    await act(async () => { finish(response({}, 503)); });
+    expect(store.loginRequired).toBe(false);
+    expect(store.loginQR.retryVisible).toBe(false);
+  });
+
   test("renders inside the Spotify login overlay with sign-in guidance", () => {
     const store = setupOnboarding({
       state: state({ playback: "login_required", playing: false, sessionAuthenticated: false }),

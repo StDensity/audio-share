@@ -6,9 +6,8 @@ import { repo } from "./repo.mjs";
 const guides = [
   "README",
   "installation",
-  "self-hosting",
-  "configuration",
   "android",
+  "configuration",
   "marketplace",
   "troubleshooting",
   "integrations-and-terms",
@@ -23,7 +22,7 @@ for (const name of guides) {
     .join("\n")
     .replace(/\]\(\.\.\//g, "](" + repo + "/blob/main/")
     .replace(/\]\(README\.md\)/g, "](/docs/)")
-    .replace(/\]\(([\w-]+)\.md\)/g, "](/docs/$1/)");
+    .replace(/\]\(([\w-]+)\.md(#[\w-]+)?\)/g, "](/docs/$1/$2)");
   const slug = name === "README" ? "index" : name;
   writeFileSync(
     new URL(slug + ".md", output),

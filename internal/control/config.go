@@ -55,6 +55,22 @@ type Config struct {
 	BridgeTokenFile   string
 	BridgeTimeout     time.Duration
 	DiscoveryApproved bool
+	// BridgeEnabled is false only when ENABLE_BRIDGE=0/false (legacy
+	// MPRIS-only installations). Fresh installs enable the bridge plumbing and
+	// gate access on the runtime setup acknowledgement.
+	BridgeEnabled bool
+
+	// ManagedSetup is true when this service generated/persisted its own
+	// control token (fresh Docker install). The browser must complete the
+	// one-time local setup claim before discovery is enabled.
+	ManagedSetup bool
+	TokenFile    string
+	// LifecycleTokenFile is the shared-volume fallback used by fresh Compose
+	// installs to share a generated lifecycle token with the Spotify runtime.
+	LifecycleTokenFile string
+	// SetupFile persists the first-run claim/discovery acknowledgement in the
+	// control service's private state volume.
+	SetupFile string
 
 	// Listener-session and event policy. These bound automatic recovery and SSE
 	// fan-out; they never affect the standalone streaming server.
@@ -84,10 +100,12 @@ type Config struct {
 
 	Audio config.Audio
 
-	// WebRTC is the opt-in prototype transport. Disabled by default; when
-	// enabled it uses one scoped UDP port and an explicit advertised tailnet
-	// IPv4 with no STUN/TURN.
+	// Production Compose selects Auto. WebRTC uses a single scoped UDP port
+	// and advertises a tailnet IPv4 without STUN/TURN.
 	WebRTC webrtc.Config
+	// WebRTCSkipReason explains why an auto-configured WebRTC listener was not
+	// enabled while HTTP remains available as the fallback.
+	WebRTCSkipReason string
 }
 
 // LoadConfig reads and validates the control service environment. Every
@@ -101,28 +119,36 @@ func LoadConfig(getenv func(string) string) (*Config, error) {
 	if source == config.SourcePulse && device == "" {
 		device = "remote_audio.monitor"
 	}
+	webRTCEnabled, webRTCForceAuto, webRTCErr := parseWebRTCEnabled(getenv("WEBRTC_ENABLED"))
+	if webRTCErr != nil {
+		l.errf("%v", webRTCErr)
+		webRTCEnabled = false
+	}
 
 	c := &Config{
-		Env:             strings.ToLower(strings.TrimSpace(l.str("APP_ENV", config.EnvDevelopment))),
-		LogLevel:        strings.ToLower(strings.TrimSpace(l.str("LOG_LEVEL", "info"))),
-		Token:           strings.TrimSpace(l.str("CONTROL_TOKEN", "")),
-		SessionTTL:      l.duration("SESSION_TTL", 12*time.Hour),
-		ShutdownTimeout: l.duration("SHUTDOWN_TIMEOUT", 10*time.Second),
-		MaxClients:      l.int("MAX_CLIENTS", 4),
-		WriteTimeout:    l.duration("WRITE_TIMEOUT", 10*time.Second),
-		Provider:        strings.ToLower(strings.TrimSpace(l.str("CONTROL_PROVIDER", ProviderMPRIS))),
-		MPRISName:       strings.TrimSpace(l.str("MPRIS_NAME", "org.mpris.MediaPlayer2.spotify")),
-		FFmpegPath:      strings.TrimSpace(l.str("FFMPEG_PATH", "ffmpeg")),
-		MutationLimit:   l.int("CONTROL_MUTATION_RATE", 120),
-		LoginLimit:      l.int("CONTROL_LOGIN_RATE", 5),
-		DiscoveryLimit:  l.int("CONTROL_DISCOVERY_RATE", 120),
-		StaleAfter:      l.duration("CONTROL_STALE_AFTER", 12*time.Second),
-		SocketPath:      strings.TrimSpace(l.str("AUDIO_SOCKET", "")),
-		LifecycleSocket: strings.TrimSpace(l.str("LIFECYCLE_SOCKET", "")),
-		LifecycleToken:  strings.TrimSpace(l.str("LIFECYCLE_TOKEN", "")),
-		BridgeSocket:    strings.TrimSpace(l.str("BRIDGE_SOCKET", "")),
-		BridgeTokenFile: strings.TrimSpace(l.str("BRIDGE_TOKEN_FILE", "")),
-		BridgeTimeout:   l.duration("BRIDGE_TIMEOUT", 20*time.Second),
+		Env:                strings.ToLower(strings.TrimSpace(l.str("APP_ENV", config.EnvDevelopment))),
+		LogLevel:           strings.ToLower(strings.TrimSpace(l.str("LOG_LEVEL", "info"))),
+		Token:              strings.TrimSpace(l.str("CONTROL_TOKEN", "")),
+		SessionTTL:         l.duration("SESSION_TTL", 12*time.Hour),
+		ShutdownTimeout:    l.duration("SHUTDOWN_TIMEOUT", 10*time.Second),
+		MaxClients:         l.int("MAX_CLIENTS", 4),
+		WriteTimeout:       l.duration("WRITE_TIMEOUT", 10*time.Second),
+		Provider:           strings.ToLower(strings.TrimSpace(l.str("CONTROL_PROVIDER", ProviderMPRIS))),
+		MPRISName:          strings.TrimSpace(l.str("MPRIS_NAME", "org.mpris.MediaPlayer2.spotify")),
+		FFmpegPath:         strings.TrimSpace(l.str("FFMPEG_PATH", "ffmpeg")),
+		MutationLimit:      l.int("CONTROL_MUTATION_RATE", 120),
+		LoginLimit:         l.int("CONTROL_LOGIN_RATE", 5),
+		DiscoveryLimit:     l.int("CONTROL_DISCOVERY_RATE", 120),
+		StaleAfter:         l.duration("CONTROL_STALE_AFTER", 12*time.Second),
+		SocketPath:         strings.TrimSpace(l.str("AUDIO_SOCKET", "")),
+		LifecycleSocket:    strings.TrimSpace(l.str("LIFECYCLE_SOCKET", "")),
+		LifecycleToken:     strings.TrimSpace(l.str("LIFECYCLE_TOKEN", "")),
+		LifecycleTokenFile: strings.TrimSpace(l.str("LIFECYCLE_TOKEN_FILE", "")),
+		TokenFile:          strings.TrimSpace(l.str("CONTROL_TOKEN_FILE", "")),
+		SetupFile:          strings.TrimSpace(l.str("CONTROL_SETUP_FILE", "")),
+		BridgeSocket:       strings.TrimSpace(l.str("BRIDGE_SOCKET", "")),
+		BridgeTokenFile:    strings.TrimSpace(l.str("BRIDGE_TOKEN_FILE", "")),
+		BridgeTimeout:      l.duration("BRIDGE_TIMEOUT", 20*time.Second),
 
 		ListenerGrace:          l.duration("LISTENER_GRACE", 5*time.Second),
 		ListenerRecoveryWindow: l.duration("LISTENER_RECOVERY_WINDOW", 30*time.Second),
@@ -137,8 +163,10 @@ func LoadConfig(getenv func(string) string) (*Config, error) {
 		PairLimit:              l.int("CONTROL_PAIR_RATE", 10),
 		PairExchangeLimit:      l.int("CONTROL_PAIR_EXCHANGE_RATE", 10),
 
+		// Defaults are filled after origin parsing so Secure cookies can follow an
+		// explicit HTTPS origin while a fresh loopback install works over HTTP.
 		WebRTC: webrtc.Config{
-			Enabled:      l.boolean("WEBRTC_ENABLED", false),
+			Enabled:      webRTCEnabled,
 			BindIP:       strings.TrimSpace(l.str("WEBRTC_BIND_IP", "")),
 			AdvertiseIP:  strings.TrimSpace(l.str("WEBRTC_ADVERTISE_IP", "")),
 			UDPPort:      l.int("WEBRTC_UDP_PORT", 0),
@@ -162,22 +190,94 @@ func LoadConfig(getenv func(string) string) (*Config, error) {
 		c.HTTPAddr = ":" + strings.TrimSpace(l.str("CONTROL_PORT", "8090"))
 	}
 
+	// Fresh Docker installs have no operator-supplied control token. Generate
+	// and persist a distinct secret in the private state volume on first start.
+	// Explicit legacy/CLI .env tokens keep taking precedence.
+	if c.Token == "" && c.TokenFile != "" {
+		token, _, err := loadOrCreateSecret(c.TokenFile)
+		if err != nil {
+			l.errf("CONTROL_TOKEN_FILE: %v", err)
+		} else {
+			c.Token = token
+			c.ManagedSetup = true
+		}
+	}
+	// The fresh Compose stack shares a generated lifecycle token through the
+	// shared volume; legacy .env values still take precedence.
+	if c.LifecycleToken == "" && c.LifecycleTokenFile != "" {
+		token, err := readSharedTokenFile(c.LifecycleTokenFile)
+		if err != nil {
+			l.errf("LIFECYCLE_TOKEN_FILE: %v", err)
+		} else if token != "" {
+			c.LifecycleToken = token
+		}
+	}
+
 	if v := strings.TrimSpace(getenv("CONTROL_COOKIE_SECURE")); v != "" {
 		secure, err := strconv.ParseBool(v)
 		if err != nil {
 			l.errf("CONTROL_COOKIE_SECURE: %q is not a boolean", v)
 		}
 		c.SecureCookies = secure
-	} else {
-		c.SecureCookies = c.Env == config.EnvProduction
 	}
 
-	if v := strings.TrimSpace(getenv("DISCOVERY_APPROVED")); v != "" {
-		approved, err := strconv.ParseBool(v)
+	rawDiscoveryApproved := strings.TrimSpace(getenv("DISCOVERY_APPROVED"))
+	if rawDiscoveryApproved != "" {
+		approved, err := strconv.ParseBool(rawDiscoveryApproved)
 		if err != nil {
-			l.errf("DISCOVERY_APPROVED: %q is not a boolean", v)
+			l.errf("DISCOVERY_APPROVED: %q is not a boolean", rawDiscoveryApproved)
 		}
 		c.DiscoveryApproved = approved
+	} else if c.Env == config.EnvProduction && c.ManagedSetup {
+		// Fresh Docker installs leave this unset; discovery stays gated until
+		// the one-time browser setup acknowledgement is persisted.
+		c.DiscoveryApproved = false
+	}
+	c.BridgeEnabled = l.boolean("ENABLE_BRIDGE", true)
+	if !c.BridgeEnabled {
+		c.BridgeSocket = ""
+		c.BridgeTokenFile = ""
+	}
+	rawHostIP := strings.TrimSpace(getenv("WEBRTC_HOST_IP"))
+	hostIP, hostIPErr := parseTailnetIPv4("WEBRTC_HOST_IP", rawHostIP)
+	if hostIPErr != nil {
+		l.errf("%v", hostIPErr)
+	}
+	explicitNetwork := c.WebRTC.BindIP != "" || c.WebRTC.AdvertiseIP != "" || c.WebRTC.UDPPort != 0
+	if webRTCErr == nil {
+		switch {
+		case !c.WebRTC.Enabled:
+			// Off stays off. WEBRTC_HOST_IP is still syntax-checked above so a
+			// bad Compose publish value fails loudly instead of being ignored.
+		case c.WebRTC.TestLoopback || explicitNetwork:
+			if webRTCForceAuto {
+				l.errf("WEBRTC_ENABLED=auto cannot be combined with WEBRTC_BIND_IP, WEBRTC_ADVERTISE_IP, or WEBRTC_UDP_PORT; remove the explicit values or set WEBRTC_ENABLED=true")
+			} else if hostIP != "" {
+				l.errf("WEBRTC_HOST_IP is only used with WebRTC Auto; remove it when explicit WEBRTC network settings are set")
+			}
+		default:
+			c.WebRTC.Auto = true
+			if hostIP != "" {
+				// Ordinary bridge container: publish the host tailnet IP via
+				// Compose and bind only the discovered private container
+				// address, rewriting candidates to the host tailnet IP.
+				if ip, reason := lookupPrivateIPv4(); ip != "" {
+					c.WebRTC.BindIP = ip
+					c.WebRTC.AdvertiseIP = hostIP
+					c.WebRTC.UDPPort = defaultWebRTCUDPPort
+				} else {
+					c.WebRTC.Enabled = false
+					c.WebRTCSkipReason = reason
+				}
+			} else if ip, reason := lookupTailnetIPv4(); ip != "" {
+				c.WebRTC.BindIP = ip
+				c.WebRTC.AdvertiseIP = ip
+				c.WebRTC.UDPPort = defaultWebRTCUDPPort
+			} else {
+				c.WebRTC.Enabled = false
+				c.WebRTCSkipReason = reason
+			}
+		}
 	}
 
 	if v := strings.TrimSpace(getenv("MPRIS_EXPECTED_UID")); v != "" {
@@ -205,6 +305,11 @@ func LoadConfig(getenv func(string) string) (*Config, error) {
 		} else {
 			c.AllowedOrigin = normalized
 		}
+	}
+	if v := strings.TrimSpace(getenv("CONTROL_COOKIE_SECURE")); v == "" {
+		// Production defaults to Secure cookies, except for an explicitly
+		// configured loopback HTTP origin used by fresh browser setup.
+		c.SecureCookies = c.Env == config.EnvProduction && !strings.HasPrefix(c.AllowedOrigin, "http://")
 	}
 
 	if v := strings.TrimSpace(getenv("CONTROL_ALLOWED_HOSTS")); v != "" {
@@ -250,7 +355,11 @@ func (c *Config) validate() []error {
 	}
 
 	if len(c.Token) < 16 {
-		add("CONTROL_TOKEN must be set to at least 16 characters (generate one with: openssl rand -hex 32)")
+		if c.Token == "" && c.TokenFile != "" {
+			// The file error is reported above.
+		} else {
+			add("CONTROL_TOKEN must be set to at least 16 characters (generate one with: openssl rand -hex 32), or set CONTROL_TOKEN_FILE for first-start generation")
+		}
 	} else if strings.ContainsAny(c.Token, " \t\r\n") {
 		add("CONTROL_TOKEN must not contain whitespace")
 	}
@@ -317,8 +426,14 @@ func (c *Config) validate() []error {
 	if c.BridgeTimeout < 2*time.Second || c.BridgeTimeout > 30*time.Second {
 		add("BRIDGE_TIMEOUT must be between 2s and 30s, got %s", c.BridgeTimeout)
 	}
-	if c.Env == config.EnvProduction && c.BridgeSocket != "" && !c.DiscoveryApproved {
-		add("DISCOVERY_APPROVED=true is required to enable the Spicetify discovery bridge in production; review the applicable terms and distribution requirements first, or use the MPRIS-only compose override")
+	if c.TokenFile != "" && !isUnixAbs(c.TokenFile) {
+		add("CONTROL_TOKEN_FILE must be an absolute path, got %q", c.TokenFile)
+	}
+	if c.LifecycleTokenFile != "" && !isUnixAbs(c.LifecycleTokenFile) {
+		add("LIFECYCLE_TOKEN_FILE must be an absolute path, got %q", c.LifecycleTokenFile)
+	}
+	if c.SetupFile != "" && !isUnixAbs(c.SetupFile) {
+		add("CONTROL_SETUP_FILE must be an absolute path, got %q", c.SetupFile)
 	}
 
 	if c.SessionTTL < time.Minute || c.SessionTTL > 7*24*time.Hour {
@@ -567,4 +682,120 @@ func joinErrors(errs []error) string {
 		parts = append(parts, err.Error())
 	}
 	return strings.Join(parts, "\n  - ")
+}
+
+const defaultWebRTCUDPPort = 50123
+
+// Detection hooks are variables so tests can exercise deterministic Auto
+// decisions without depending on the host/container network interfaces.
+var (
+	lookupTailnetIPv4 = detectUniqueTailnetIPv4
+	lookupPrivateIPv4 = detectUniquePrivateIPv4
+)
+
+func parseWebRTCEnabled(raw string) (enabled bool, auto bool, err error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return false, false, nil
+	}
+	if strings.EqualFold(raw, "auto") {
+		return true, true, nil
+	}
+	v, err := strconv.ParseBool(raw)
+	if err != nil {
+		return false, false, fmt.Errorf("WEBRTC_ENABLED: %q must be true, false, or auto", raw)
+	}
+	return v, false, nil
+}
+
+func parseTailnetIPv4(name, raw string) (string, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return "", nil
+	}
+	ip := net.ParseIP(raw)
+	if ip == nil || ip.To4() == nil {
+		return "", fmt.Errorf("%s must be an IPv4 address in 100.64.0.0/10", name)
+	}
+	v4 := ip.To4()
+	if v4[0] != 100 || v4[1] < 64 || v4[1] > 127 {
+		return "", fmt.Errorf("%s must be an explicit tailnet IPv4 in 100.64.0.0/10", name)
+	}
+	return v4.String(), nil
+}
+
+func detectUniqueTailnetIPv4() (string, string) {
+	ip, multiple, inspectErr := detectUniqueIPv4(func(v4 net.IP) bool {
+		return v4[0] == 100 && v4[1] >= 64 && v4[1] <= 127
+	})
+	if ip != "" {
+		return ip, ""
+	}
+	switch {
+	case inspectErr:
+		return "", "could not inspect network interfaces; HTTP transport remains available"
+	case multiple:
+		return "", "multiple tailnet IPv4 addresses are visible; set WEBRTC_BIND_IP explicitly to enable WebRTC or keep HTTP"
+	default:
+		return "", "no unique tailnet IPv4 is visible to this container; HTTP transport remains available"
+	}
+}
+
+func detectUniquePrivateIPv4() (string, string) {
+	ip, multiple, inspectErr := detectUniqueIPv4(func(v4 net.IP) bool {
+		return v4.IsPrivate()
+	})
+	if ip != "" {
+		return ip, ""
+	}
+	switch {
+	case inspectErr:
+		return "", "could not inspect network interfaces; HTTP transport remains available"
+	case multiple:
+		return "", "multiple private container IPv4 addresses are visible; HTTP transport remains available"
+	default:
+		return "", "no unique private container IPv4 is visible; HTTP transport remains available"
+	}
+}
+
+// detectUniqueIPv4 finds matching non-loopback IPv4 addresses on active
+// interfaces. It returns the unique address, or flags multiple matches or an
+// interface inspection failure.
+func detectUniqueIPv4(match func(net.IP) bool) (string, bool, bool) {
+	ifaces, err := net.Interfaces()
+	if err != nil {
+		return "", false, true
+	}
+	seen := map[string]bool{}
+	for _, iface := range ifaces {
+		if iface.Flags&net.FlagUp == 0 {
+			continue
+		}
+		addrs, err := iface.Addrs()
+		if err != nil {
+			continue
+		}
+		for _, addr := range addrs {
+			var ip net.IP
+			switch v := addr.(type) {
+			case *net.IPNet:
+				ip = v.IP
+			case *net.IPAddr:
+				ip = v.IP
+			}
+			v4 := ip.To4()
+			if v4 == nil || v4.IsLoopback() || v4.IsUnspecified() || v4.IsMulticast() {
+				continue
+			}
+			if match(v4) {
+				seen[v4.String()] = true
+			}
+		}
+	}
+	if len(seen) == 1 {
+		for ip := range seen {
+			return ip, false, false
+		}
+	}
+	return "", len(seen) > 1, false
 }

@@ -102,7 +102,6 @@ deploy/spicetify/*
 !deploy/spicetify/remote-bridge.js
 !deploy/spicetify/remote-bridge.test.js
 deploy/spike/*
-!deploy/spike/Dockerfile
 !deploy/spike/README.md
 !deploy/spike/audio-ready.sh
 !deploy/spike/healthcheck.sh

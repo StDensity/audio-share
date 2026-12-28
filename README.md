@@ -1,19 +1,65 @@
 ﻿# Remote Audio
 
-Remote Audio is a self-hosted system for running Spotify Desktop on a Linux computer you control and listening to or controlling it from a browser or Android phone. It includes a Go control service with the shared Ogg/Opus streaming engine, a React control web client, and a native Android app. The optional WebRTC transport carries the same stream over an explicit tailnet IPv4/UDP path while HTTP remains available as the default and fallback.
+Remote Audio is a self-hosted system for running Spotify Desktop on a Linux computer you control and listening to or controlling it from a browser or Android phone. It includes a Go control service with the shared Ogg/Opus streaming engine, a React control web client, and a native Android app. Playback defaults to Auto, which tries WebRTC when available and falls back to HTTP.
 
-The Spotify Desktop setup uses third-party software and is independent of Spotify and Spicetify; no Spotify or Spicetify binaries are included. MPRIS-only is the default, optional discovery is an explicit opt-in, and WebRTC is disabled by default.
+The Spotify Desktop setup uses third-party software and is independent of Spotify and Spicetify; no Spotify or Spicetify binaries are included. A new install uses one fully featured Spotify mode after an explicit first-run acknowledgement (MPRIS transport plus Spicetify discovery, search and library), with safe playback fallback if discovery is unavailable. Existing installations and secrets are preserved, and discovery is not silently enabled on upgrade.
 
-> **Project status:** Active development. Automated tests cover the Go services, bridge, web client, CLI and Android JVM layer. Hardware-specific audio, network, and Android behavior still needs validation on your own setup. This project is not affiliated with Spotify.
+> **Project status:** Active development. Automated tests cover the Go services, bridge, web client and Android JVM layer. Hardware-specific audio, network, and Android behavior still needs validation on your own setup. This project is not affiliated with Spotify.
 
-[Documentation](docs/README.md) · [Get Spicetify Marketplace on your phone](docs/installation.md)
+[Documentation](docs/README.md) · [Quick start](docs/installation.md)
+
+## Platform compatibility
+
+Spotify and Spicetify use **Linux AMD64** binaries.
+
+| Host | Status |
+| --- | --- |
+| Ubuntu or Debian (x86-64) | Works |
+| Windows 11 (x86-64, Docker Desktop) | Works |
+| macOS (Intel or Apple silicon) | Untested |
+| Linux on ARM | No native image |
+
+## Quick start: Docker
+
+Open a terminal on the computer running Docker. Run these three commands in order.
+
+```sh
+git clone https://github.com/StDensity/audio-share.git remote-audio
+cd remote-audio
+docker compose up -d
+```
+
+Docker builds the images and starts the containers in the background. The first build can take several minutes.
+
+Run this command from the same folder to find your one-time setup code.
+
+```sh
+docker compose logs control
+```
+
+On the same computer, open <http://127.0.0.1:18090>. Enter the code, review the notice and select **Enable discovery and continue**. Keep the code private.
+
+To read the control token for Android:
+
+```sh
+docker compose exec control cat /var/lib/audiocontrol/control-token
+```
+
+If a GitHub release includes `compose.yaml`, you can download it into an
+empty folder and run `docker compose up -d` there. Docker builds the images
+locally from the tagged source. You don't need to set a version in `.env`.
+
+### Connect your phone
+
+1. Install the latest Android APK from [GitHub Releases](https://github.com/StDensity/audio-share/releases).
+2. Use [Tailscale](https://tailscale.com/) or another private access service to give Remote Audio an HTTPS URL your phone can reach. [Configure Remote Audio to accept that URL](docs/configuration.md#private-https).
+3. In the app, enter your **Server URL** and **Control token**, then tap **Sign in**.
 
 ## Quick start: local development
 
-Requirements: Docker with Compose on a Linux x86_64 host that can run the locally built Spotify Desktop runtime. The development Compose file builds the Spicetify and control images from this checkout, uses development-only tokens, and publishes HTTP only on loopback.
+Requirements: Docker with Compose on a host that can run the locally built Linux AMD64 Spotify Desktop runtime. The development Compose file builds the combined Spicetify and control images from this checkout, uses development-only tokens, and publishes HTTP only on loopback.
 
 ```sh
-docker build -f deploy/spike/Dockerfile -t spotify-spike:dev .
 docker compose -f compose.dev.yaml up --build -d
 ```
 
@@ -26,26 +72,23 @@ curl -fsS http://127.0.0.1:18091/healthz
 docker compose -f compose.dev.yaml down
 ```
 
-For a production-hardened local install on Ubuntu/Debian, follow the [installation guide](docs/installation.md) and run `./scripts/remote-audio install`. The installer creates `.env`, generates distinct secrets, builds the images, validates Compose, starts the MPRIS-only stack on loopback, and configures Tailscale Serve, an existing HTTPS reverse proxy, or a local loopback test. Optional discovery requires explicit acknowledgement; optional WebRTC takes an explicit tailnet IPv4 and UDP port and generates an ignored host-networking runtime overlay only while enabled.
-
 ## Components
 
 - **Control service** — playback, queue, search, library, lyrics, optional MPRIS integration and the shared Ogg/Opus streaming engine.
 - **Web client** — React/TypeScript control UI, built from `frontend/control/client` and served by the control service.
 - **Android app** — Kotlin/Jetpack Compose client with Media3 playback and optional WebRTC transport. See [Android build instructions](android/README.md).
-- **Spotify Desktop setup** — locally built Spotify Desktop, Spicetify, and Remote Audio control services. See the [setup notes](docs/integrations-and-terms.md) and [advanced Compose guide](deploy/phase2/README.md).
-- **Optional WebRTC transport** — explicit opt-in via the installer (`--webrtc enable --webrtc-ip <tailnet-ipv4> --webrtc-udp-port <port>`), host networking only while enabled, HTTP default/fallback preserved.
+- **Spotify Desktop setup** - locally built Spotify Desktop, Spicetify, and Remote Audio control services. See the [setup notes](docs/integrations-and-terms.md) and [Compose and configuration guide](docs/configuration.md).
+- **WebRTC transport** - see [WebRTC settings](docs/configuration.md#webrtc-transport) if Docker cannot see your computer's private address.
 
 ## Compose files
 
-There are two tracked Compose files; obsolete standalone/phase overrides were removed. The installer uses `compose.yaml` for every access mode and never adds tracked Compose files.
-
 | Use case | Compose file | Notes |
 |---|---|---|
-| Default Spotify Desktop + control stack | `compose.yaml` | Project name `audio-share-phase2`; MPRIS-only default; control HTTP on `127.0.0.1:${CONTROL_PORT:-18090}`; WebRTC disabled. |
-| Local development stack | `compose.dev.yaml` | Same Spotify stack with development overrides (builds images, dev tokens, loopback plain HTTP, secure cookie off). Never expose it. |
-| Local loopback HTTP testing via installer | `compose.yaml` | Installer writes `CONTROL_COOKIE_SECURE=false` and loopback origin/hosts; never expose beyond the host. |
-| Optional WebRTC | `compose.yaml` + generated ignored `.remote-audio.runtime.yaml` | Generated/removed by the installer only when WebRTC is explicitly enabled; host networking only while enabled. |
+| Default Spotify Desktop + control stack | `compose.yaml` | Project name `audio-share`; builds locally from source with tag/version `prod`; control HTTP on `127.0.0.1:${CONTROL_PORT:-18090}`; first-run browser setup on loopback. |
+| Local development stack | `compose.dev.yaml` | Project name `audio-share-dev`; same Spotify stack with development overrides (tag/version `dev`, dev tokens, loopback plain HTTP, secure cookie off). Never expose it. |
+| Release portable file | `compose.yaml` from GitHub Releases | Generated ignored artifact with Git build contexts pinned to release tag `vX.Y.Z` and image tags/binary version `vX.Y.Z`; never a third tracked Compose file. |
+
+Before switching an existing installation to the new Docker project name, follow the [upgrade steps](docs/configuration.md#keeping-existing-sessions) to keep your paired devices and sessions.
 
 ## Build and test
 
@@ -53,6 +96,7 @@ There are two tracked Compose files; obsolete standalone/phase overrides were re
 go test ./...
 go vet ./...
 node --test deploy/spicetify/remote-bridge.test.js
+node --test tests/compose/compose.test.mjs scripts/render-portable-compose.test.mjs
 
 cd frontend/control/client
 npm ci
@@ -64,7 +108,8 @@ cd ../../../android
 ./gradlew --no-daemon testDebugUnitTest :app:assembleDebug
 
 cd ..
-bash tests/cli/remote-audio-test.sh
+docker compose config --quiet
+docker compose -f compose.dev.yaml config --quiet
 
 cd website
 npm ci
@@ -74,13 +119,13 @@ npx playwright install chromium
 npm test
 ```
 
-The Android build requires JDK 17 and Android SDK Platform 35. The CLI suite uses mocked Docker/Tailscale commands and requires no live host changes. GitHub Actions runs these checks (including CLI, Compose config matrix, and website suites) on pushes and pull requests.
+The Android build requires JDK 17 and Android SDK Platform 35. GitHub Actions runs these checks on pushes and pull requests.
 
 ## Security and privacy
 
 - Never commit `.env` files, generated runtime overlays, tokens, signing keys, account profiles, backups, or private deployment records.
-- The development Compose stack is for localhost: it uses development tokens, loopback HTTP and secure cookies disabled. Use the installer for hardened configuration.
-- The Spotify setup is a self-hosting option that runs Spotify Desktop and Remote Audio together. MPRIS-only is the default; Spotify discovery is an extra opt-in that uses internal client interfaces. Optional WebRTC is disabled by default and binds only an explicit tailnet IPv4 and UDP port with no wildcard ports.
+- The development Compose stack is for localhost: it uses development tokens, loopback HTTP and secure cookies disabled. For a hardened Docker install use `compose.yaml`; the first browser setup requires the one-time code printed in the local control logs, and the setup claim is one-time and same-origin/host checked.
+- The Spotify setup is a self-hosting option that runs Spotify Desktop and Remote Audio together. New installs use one fully featured mode after an explicit acknowledgement; existing MPRIS-only installations are preserved. WebRTC uses a private UDP path. HTTP playback works without it.
 - This project is independent of Spotify and Spicetify. It does not include their application binaries. Do not publish images or backups containing third-party materials or your signed-in Spotify profile.
 - Do not publish container images, profile data, or other proprietary Spotify/Spicetify artifacts.
 

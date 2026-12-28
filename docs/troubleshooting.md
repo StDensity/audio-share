@@ -4,34 +4,36 @@
 
 The default Spotify stack plays Spotify Desktop audio through the fixed capture
 sidecar. A generated test tone means a manual development override selected
-`AUDIO_SOURCE=synthetic`; use the installer's default Spotify stack or
+`AUDIO_SOURCE=synthetic`; use the default `compose.yaml` or
 `compose.dev.yaml` instead. See the [installation guide](installation.md).
 
 ## Compose refuses to start
 
-Check that both required tokens are set and distinct. Confirm the local image
-tags match `PHASE2_VERSION` and that you created the [external volumes](../deploy/phase2/README.md#build-images).
+Check `docker compose config` and the container logs. A fresh install needs no
+`.env` or host script: the first `docker compose up -d` builds the local images
+and generates distinct secrets. An existing `.env` with tokens must keep them
+distinct and valid, and an existing `DISCOVERY_APPROVED=false` with bridge
+paths is rejected unless `ENABLE_BRIDGE=0` preserves the legacy MPRIS-only
+fallback. See the [Compose and upgrade notes](configuration.md).
 
 ## Sign-in fails
 
 Check the [HTTPS origin and allowed hosts](configuration.md). Use the control
 token for Remote Audio. Enter Spotify credentials only in Spotify's own sign-in
-flow. If you selected `--access local`, remember that mode is plain HTTP on
-loopback only; do not expose it remotely.
+flow. The default loopback URL only works on the computer running Docker.
 
 ## Playback works but discovery is missing
 
-MPRIS-only is the default and the Spicetify discovery bridge is not started.
-Discovery requires an explicit opt-in (`--discovery enable
---acknowledge-discovery-risk`) and its bridge paths; review the
-[available modes and prerequisites](../deploy/phase2/README.md#mpris-only-default-and-discovery-opt-in).
+New installs enable discovery after the one-time browser setup acknowledgement
+and keep basic playback as a safe fallback if the Spicetify bridge or extension
+becomes unavailable. On a fresh Docker install, check that the setup
+claim was completed on loopback and inspect `docker compose logs control`.
 
 ## I can control playback but hear nothing
 
 Check playback in the web app first. If only Android is silent, check the
-phone's media volume and output device. For the optional WebRTC transport,
-confirm it is explicitly enabled, that the phone is on the same tailnet, and
-that the configured UDP port and tailnet IPv4 are reachable; HTTP remains the
-fallback.
+phone's media volume and output device. If you selected WebRTC, switch to
+**Auto** to allow HTTP playback. For WebRTC, verify that the phone can reach
+the [computer’s private address](configuration.md#webrtc-transport) on UDP port `50123`.
 
 [All guides](README.md)

@@ -1,93 +1,62 @@
-# Get Spicetify Marketplace on your phone
+# Quick start
 
-This guide sets up Spotify Desktop on a Linux computer and lets you open its
-Spicetify Marketplace from your phone. The computer stays on and runs Remote
-Audio.
+Run Spotify Desktop in Docker on a computer that stays on, then open
+Spicetify Marketplace from your phone.
 
-## Before you start
+## Platform compatibility
 
-- An Ubuntu or Debian computer with an Intel or AMD 64-bit processor.
-  Run `uname -m` to check. The installer requires `x86_64` and does not
-  support ARM hosts.
-- Git, curl and Docker Engine with the Compose plugin. Run `docker info`
-  and `docker compose version` as the user who will run the installer.
-- A Spotify account.
-- For private access away from home, [Tailscale](https://tailscale.com/download)
-  installed and signed in on both the computer and phone. Enable MagicDNS
-  and use Tailscale 1.52 or newer on the computer.
+Spotify and Spicetify use **Linux AMD64** binaries.
 
-You can use the web player in your phone’s browser. The optional Android app
-currently requires a [build from source](android.md).
+| Host | Status |
+| --- | --- |
+| Ubuntu or Debian (x86-64) | Works |
+| Windows 11 (x86-64, Docker Desktop) | Works |
+| macOS (Intel or Apple silicon) | Untested |
+| Linux on ARM | No native image |
 
-The Spotify setup uses third-party software and is not an official Spotify or
-Spicetify product. Updates may affect compatibility. See the
-[plain-language notes](integrations-and-terms.md).
+## 1. Start Remote Audio
 
-## 1. Download Remote Audio
+Install [Git](https://git-scm.com/downloads) and Docker with the Compose plugin.
+On Windows, start Docker Desktop in Linux container mode.
 
-On the Ubuntu or Debian computer, open a terminal and clone the
-[Remote Audio repository](https://github.com/StDensity/audio-share).
+Open a terminal on the computer running Docker. Run these three commands in order.
 
 ```sh
 git clone https://github.com/StDensity/audio-share.git remote-audio
 cd remote-audio
+docker compose up -d
 ```
 
-You need Git installed to run `git clone`. If you do not have Git, install it
-with your Linux software manager first. Docker Engine and its Compose plugin
-must also be installed; follow [Docker's Ubuntu installation guide](https://docs.docker.com/engine/install/ubuntu/).
+Docker builds the images and starts the containers in the background. The first build can take several minutes.
 
-## 2. Install
+## 2. Open Remote Audio
 
-From inside the `remote-audio` folder, run:
+Run this command from the same folder to find your one-time setup code.
 
 ```sh
-./scripts/remote-audio install
+docker compose logs control
 ```
 
-The installer asks how you want the phone to reach the computer:
+On the same computer, open <http://127.0.0.1:18090>. Enter the code, review the notice and select **Enable discovery and continue**. Keep the code private.
 
-- **Tailscale** — recommended for using your phone privately from home or away.
-  Install and sign in to Tailscale on both devices first.
-- **Local** — only for testing in a browser on the Linux computer. It does not
-  let your phone connect.
-- **Proxy** — choose this only if you already have an HTTPS reverse proxy or
-  Cloudflare Tunnel. See [advanced setup](self-hosting.md).
+## 3. Sign in to Spotify
 
-Keep the recommended **MPRIS-only** option for the simplest setup. The optional
-discovery mode adds extra Spotify features but relies on Spotify's internal
-interfaces and can stop working after updates. WebRTC is disabled by default;
-advanced setup can enable it with an explicit tailnet IPv4 and UDP port while
-keeping HTTP available as the fallback.
+1. Select **Start Spotify** and use the login code to sign in to Spotify.
+2. Open **Settings → Manage Extensions** and select **Marketplace** inside Spotify Desktop.
+3. Close the viewer and start a track.
 
-The installer builds Spotify Desktop and the Remote Audio control service on
-your computer, creates private storage for the Spotify profile, and generates
-the sign-in secrets. It does not sign in to Spotify for you. The default
-MPRIS-only mode uses Spotify's standard desktop playback controls; optional
-discovery adds extra features through a Spicetify extension.
+## 4. Connect your phone
 
-## 3. Sign in and play
+1. Install the latest Android APK from [GitHub Releases](https://github.com/StDensity/audio-share/releases).
+2. Use [Tailscale](https://tailscale.com/) or another private access service to give Remote Audio an HTTPS URL your phone can reach. [Set that URL in Remote Audio](configuration.md#private-https).
+3. In the app, enter your **Server URL** and **Control token**, then tap **Sign in**.
 
-1. Open the private URL shown by the installer and sign in to Remote Audio
-   using the control token. The installer explains how to read the token on the
-   Linux computer.
-2. Select **Start Spotify** and wait for the sign-in panel. Use the Spotify
-   login code to sign in to your Spotify account.
-3. Open **Settings → Manage Extensions** to view the hosted Spotify desktop.
-   Open **Marketplace** inside Spotify, then close the viewer when finished.
-4. Start a track and check that you hear it in Remote Audio. On your phone,
-   open the same private HTTPS URL in a browser or
-   [connect the Android app](android.md). Use the primary control token to
-   manage extensions. Android QR pairing grants playback access only.
+To see your control token, run this in the same folder on your computer. Keep it private.
 
-To check remote access, turn off Wi-Fi on your phone and keep Tailscale
-connected over mobile data.
+```sh
+docker compose exec control cat /var/lib/audiocontrol/control-token
+```
 
-## Need another setup?
+Playback defaults to **Auto**. If you use Tailscale and want to try WebRTC, see [WebRTC with Docker](configuration.md#using-tailscale-with-docker).
 
-For Cloudflare Tunnel, an existing reverse proxy, or manual Docker/Compose
-instructions, see the [advanced self-hosting guide](self-hosting.md). For help,
-see [troubleshooting](troubleshooting.md) or the
-[Marketplace guide](marketplace.md).
-
-[All guides](README.md)
+[Android setup](android.md) · [Troubleshooting](troubleshooting.md) · [All guides](README.md)

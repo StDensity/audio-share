@@ -8,5 +8,5 @@ import "embed"
 // control/static; the client source and dependencies are intentionally not
 // embedded. The control/ pages belong to the audiocontrol binary.
 //
-//go:embed control/index.html control/login.html control/desktop.html control/static
+//go:embed control/index.html control/login.html control/desktop.html control/setup.html control/static
 var Files embed.FS

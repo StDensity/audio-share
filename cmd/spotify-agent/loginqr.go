@@ -37,6 +37,7 @@ var pngMagic = []byte{0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n'}
 // The image is read from a tmpfs file and removed immediately; no QR data is
 // cached by this type.
 type loginQRProvider struct {
+	usersDir    string
 	script      string
 	tmpDir      string
 	minInterval time.Duration
@@ -76,6 +77,7 @@ func (b *limitedBuffer) Write(p []byte) (int, error) {
 
 func newLoginQRProvider(script string) *loginQRProvider {
 	return &loginQRProvider{
+		usersDir:    "/home/spike/.config/spotify/Users",
 		script:      strings.TrimSpace(script),
 		tmpDir:      loginQRTempDir(),
 		minInterval: loginQRMinGap,

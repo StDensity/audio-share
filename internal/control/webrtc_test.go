@@ -243,6 +243,139 @@ func (p *loopbackPeer) waitConnected(t *testing.T, timeout time.Duration) {
 	}
 }
 
+func occupyUDPPort(t *testing.T) int {
+	t.Helper()
+	conn, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
+	if err != nil {
+		t.Fatalf("occupy UDP port: %v", err)
+	}
+	t.Cleanup(func() { _ = conn.Close() })
+	return conn.LocalAddr().(*net.UDPAddr).Port
+}
+
+func TestWebRTCAutoBindBusyKeepsHTTP(t *testing.T) {
+	port := occupyUDPPort(t)
+	cfg := testConfig()
+	cfg.Env = "development"
+	cfg.FFmpegPath = "ffmpeg"
+	cfg.WebRTC = rtc.Config{
+		Enabled:      true,
+		Auto:         true,
+		BindIP:       "127.0.0.1",
+		AdvertiseIP:  "127.0.0.1",
+		UDPPort:      port,
+		TestLoopback: true,
+		IdleTimeout:  time.Second,
+	}
+	mock := provider.NewMock()
+	api, err := New(Deps{
+		Config:   cfg,
+		Provider: mock,
+		Streams:  http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusOK) }),
+		Logger:   slog.New(slog.NewTextHandler(io.Discard, nil)),
+		Version:  "test",
+	})
+	if err != nil {
+		t.Fatalf("Auto WebRTC bind failure must not fail server startup: %v", err)
+	}
+	t.Cleanup(api.Close)
+	if api.rtc.Enabled() {
+		t.Fatal("Auto WebRTC should be disabled after UDP bind failure")
+	}
+	if cfg.WebRTC.Enabled || cfg.WebRTCSkipReason == "" {
+		t.Fatalf("Auto fallback config = %+v / %q", cfg.WebRTC, cfg.WebRTCSkipReason)
+	}
+	srv := httptest.NewServer(api.Handler())
+	t.Cleanup(srv.Close)
+	resp, err := http.Get(srv.URL + "/login")
+	if err != nil {
+		t.Fatalf("HTTP fallback request: %v", err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("HTTP fallback status = %d, want 200", resp.StatusCode)
+	}
+}
+
+func TestWebRTCStrictBindBusyFailsStartup(t *testing.T) {
+	port := occupyUDPPort(t)
+	cfg := testConfig()
+	cfg.Env = "development"
+	cfg.FFmpegPath = "ffmpeg"
+	cfg.WebRTC = rtc.Config{
+		Enabled:      true,
+		BindIP:       "127.0.0.1",
+		AdvertiseIP:  "127.0.0.1",
+		UDPPort:      port,
+		TestLoopback: true,
+		IdleTimeout:  time.Second,
+	}
+	_, err := New(Deps{
+		Config:   cfg,
+		Provider: provider.NewMock(),
+		Streams:  http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusOK) }),
+		Logger:   slog.New(slog.NewTextHandler(io.Discard, nil)),
+		Version:  "test",
+	})
+	if err == nil || !rtc.IsBindError(err) || !strings.Contains(err.Error(), "bind UDP") {
+		t.Fatalf("strict WebRTC bind error = %v, want bind failure", err)
+	}
+}
+
+func TestWebRTCAutoBindSuccess(t *testing.T) {
+	cfg := testConfig()
+	cfg.Env = "development"
+	cfg.FFmpegPath = "ffmpeg"
+	cfg.WebRTC = rtc.Config{
+		Enabled:      true,
+		Auto:         true,
+		BindIP:       "127.0.0.1",
+		AdvertiseIP:  "127.0.0.1",
+		UDPPort:      freeUDPPort(t),
+		TestLoopback: true,
+		IdleTimeout:  time.Second,
+	}
+	api, err := New(Deps{
+		Config:   cfg,
+		Provider: provider.NewMock(),
+		Streams:  http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusOK) }),
+		Logger:   slog.New(slog.NewTextHandler(io.Discard, nil)),
+		Version:  "test",
+	})
+	if err != nil {
+		t.Fatalf("Auto WebRTC bind: %v", err)
+	}
+	t.Cleanup(api.Close)
+	if !api.rtc.Enabled() {
+		t.Fatalf("Auto WebRTC did not enable: %q", cfg.WebRTCSkipReason)
+	}
+}
+
+func TestWebRTCAutoBridgeAnswerAdvertisesOnlyHost(t *testing.T) {
+	bind, reason := detectUniquePrivateIPv4()
+	if bind == "" {
+		t.Skip(reason)
+	}
+	const host = "100.64.10.20"
+	srv, _, cfg, _ := newWebRTCServer(t, func(c *Config) {
+		c.WebRTC.Auto = true
+		c.WebRTC.TestLoopback = false
+		c.WebRTC.BindIP = bind
+		c.WebRTC.AdvertiseIP = host
+	}, nil)
+	client, csrf, claimed := webrtcLoginClaim(t, srv)
+	peer := newLoopbackPeer(t)
+	defer peer.close()
+	code, raw := postOffer(t, client, srv.URL, csrf, claimed.LeaseID, claimed.Generation, mdnsOnlyOffer(peer.offer), nil)
+	if code != http.StatusOK {
+		t.Fatalf("bridge offer = %d %s", code, raw)
+	}
+	answer := decodeAnswer(t, raw)
+	if strings.Contains(answer, bind) || !strings.Contains(answer, " "+host+" "+strconv.Itoa(cfg.WebRTC.UDPPort)+" typ host") {
+		t.Fatal("expected only the advertised host address and UDP port in the ICE answer")
+	}
+}
+
 func TestWebRTCStatusAndDisabledOffer(t *testing.T) {
 	srv, _, _ := newTestServer(t)
 	client := newClient()

@@ -9,6 +9,7 @@ import (
 	"io"
 	"log/slog"
 	"net"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -120,7 +121,7 @@ func New(cfg Config, opts Options) (*Service, error) {
 	}
 	conn, err := net.ListenUDP("udp4", &net.UDPAddr{IP: bind, Port: cfg.UDPPort})
 	if err != nil {
-		return nil, fmt.Errorf("webrtc: bind UDP %s:%d: %w", bind, cfg.UDPPort, err)
+		return nil, &BindError{Addr: net.JoinHostPort(bind.String(), strconv.Itoa(cfg.UDPPort)), Err: err}
 	}
 	_ = conn.SetReadBuffer(1 << 20)
 	_ = conn.SetWriteBuffer(1 << 20)

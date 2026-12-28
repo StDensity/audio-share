@@ -12,7 +12,7 @@
 # that runs the tests matches the one that streams in production. The control
 # frontend is rebuilt from the committed lockfile in its own pinned stage.
 
-ARG VERSION=0.1.0-dev
+ARG VERSION=prod
 
 # ---- control frontend ------------------------------------------------------
 # Reproducible React + TypeScript + Vite build. Node is pinned by digest and
@@ -46,7 +46,7 @@ COPY . .
 COPY --from=frontend /src/frontend/control/index.html ./frontend/control/index.html
 COPY --from=frontend /src/frontend/control/static ./frontend/control/static
 
-ARG VERSION=0.1.0-dev
+ARG VERSION=prod
 RUN go build -trimpath \
       -ldflags "-s -w -X main.version=${VERSION}" \
       -o /out/audiocontrol ./cmd/audiocontrol

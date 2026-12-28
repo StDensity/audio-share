@@ -24,10 +24,12 @@ const (
 	// The session probe is a single allowlisted bridge command. It is cheap
 	// compared with screenshots or discovery, but it still crosses the extension
 	// poll loop, so state polling caches the result.
-	sessionProbeTimeout       = 750 * time.Millisecond
+	// A cold Spotify renderer can take over a second to service a poll.
+	// Leave room within the control state request's 2.5 second deadline.
+	sessionProbeTimeout       = 2 * time.Second
 	sessionAuthenticatedTTL   = 15 * time.Second
-	sessionUnauthenticatedTTL = 5 * time.Second
-	sessionUnknownTTL         = 2 * time.Second
+	sessionUnauthenticatedTTL = time.Second
+	sessionUnknownTTL         = time.Second
 )
 
 // bridgeSessionPayload is the minimal, non-sensitive response returned by the
@@ -139,6 +141,9 @@ func (r *sessionResolver) ttl(status sessionStatus) time.Duration {
 // otherwise be reported as login_required. Playback with usable transport, a
 // playing item, a stale connection or a stopped lifecycle is never affected.
 func (s *Server) resolvePlaybackSession(ctx context.Context, snap provider.Snapshot, lifecycle LifecycleStatus) sessionStatus {
+	// The profile hint only changes presentation. Keep probing until Spotify
+	// confirms whether the session is authenticated.
+	lifecycle.ProfileStarting = false
 	if s.session == nil || derivePlayback(snap, lifecycle, sessionUnknown) != PlaybackLoginRequired {
 		return sessionUnknown
 	}

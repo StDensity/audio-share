@@ -23,12 +23,12 @@ import (
 	"sync/atomic"
 	"time"
 
+	"audiostream/frontend"
 	"audiostream/internal/capture"
 	"audiostream/internal/config"
 	"audiostream/internal/provider"
 	"audiostream/internal/stream"
 	rtc "audiostream/internal/webrtc"
-	"audiostream/frontend"
 )
 
 // Deps are the collaborators required by the control HTTP server.
@@ -73,6 +73,9 @@ type Server struct {
 	indexPage         []byte
 	loginPage         []byte
 	desktopPage       []byte
+	setupPage         []byte
+	setup             *setupManager
+	discoveryApproved atomic.Bool
 
 	// One audio listener at a time plus an event-driven state fan-out.
 	listeners *Manager
@@ -104,6 +107,10 @@ func New(d Deps) (*Server, error) {
 	if err != nil {
 		return nil, fmt.Errorf("control: embedded desktop page: %w", err)
 	}
+	setupPage, err := fs.ReadFile(frontend.Files, "control/setup.html")
+	if err != nil {
+		return nil, fmt.Errorf("control: embedded setup page: %w", err)
+	}
 	sub, err := fs.Sub(frontend.Files, "control/static")
 	if err != nil {
 		return nil, fmt.Errorf("control: embedded assets: %w", err)
@@ -132,6 +139,10 @@ func New(d Deps) (*Server, error) {
 	}
 	if d.Config.PairExchangeLimit <= 0 {
 		d.Config.PairExchangeLimit = 10
+	}
+	setup, err := newSetupManager(d.Config)
+	if err != nil {
+		return nil, fmt.Errorf("control: setup state: %w", err)
 	}
 
 	var lifecycle *lifecycleClient
@@ -162,6 +173,10 @@ func New(d Deps) (*Server, error) {
 			}
 		}
 	}
+	initialDiscovery := d.Config.DiscoveryApproved || d.Config.Env != config.EnvProduction
+	if setup.managed {
+		initialDiscovery = setup.discoveryApproved() || d.Config.DiscoveryApproved
+	}
 
 	s := &Server{
 		cfg:               d.Config,
@@ -169,8 +184,6 @@ func New(d Deps) (*Server, error) {
 		player:            newPlayer(d.Provider, d.Config.StaleAfter),
 		streams:           d.Streams,
 		lifecycle:         lifecycle,
-		bridge:            bridge,
-		session:           newSessionResolver(bridge),
 		mockPlay:          mockPlay,
 		log:               d.Logger,
 		version:           d.Version,
@@ -185,29 +198,57 @@ func New(d Deps) (*Server, error) {
 		indexPage:         indexPage,
 		loginPage:         loginPage,
 		desktopPage:       desktopPage,
+		setupPage:         setupPage,
+		setup:             setup,
 		static: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Cache-Control", "no-store")
 			fileServer.ServeHTTP(w, r)
 		}),
 	}
+	s.discoveryApproved.Store(initialDiscovery)
+	if bridge != nil {
+		bridge = &gatedBridge{inner: bridge, approved: s.discoveryApproved.Load}
+	}
+	s.bridge = bridge
+	s.session = newSessionResolver(bridge)
 	if lifecycle != nil {
 		// The agent owns the temporary desktop session and exposes it through
 		// the same authenticated Unix socket as lifecycle control.
 		s.desktop = lifecycle
 	}
+	if setup.pending() {
+		s.log.Warn("first-run setup is required; open the loopback URL, enter this one-time setup code, and confirm Spotify discovery",
+			"setupCode", setup.codeHint())
+	}
 	source := d.Source
 	if source == nil && d.Config.Audio.Source == config.SourceSynthetic {
 		source = capture.NewSynthetic()
 	}
-	rtcSvc, err := rtc.New(d.Config.WebRTC, rtc.Options{
+	rtcOpts := rtc.Options{
 		Source:      source,
 		Format:      capture.Format{SampleRate: d.Config.Audio.SampleRate, Channels: d.Config.Audio.Channels},
 		FFmpegPath:  d.Config.FFmpegPath,
 		BitrateKbps: d.Config.Audio.BitrateKbps,
 		Logger:      d.Logger,
-	})
+	}
+	rtcSvc, err := rtc.New(d.Config.WebRTC, rtcOpts)
 	if err != nil {
-		return nil, fmt.Errorf("control: %w", err)
+		if !d.Config.WebRTC.Auto || !rtc.IsBindError(err) {
+			return nil, fmt.Errorf("control: %w", err)
+		}
+		// Auto is best-effort: a busy or unavailable UDP address must never
+		// take down the loopback HTTP control service.
+		reason := err.Error()
+		d.Logger.Warn("WebRTC auto-configuration skipped; HTTP transport remains available", "reason", reason)
+		disabled := d.Config.WebRTC
+		disabled.Enabled = false
+		var fallbackErr error
+		rtcSvc, fallbackErr = rtc.New(disabled, rtcOpts)
+		if fallbackErr != nil {
+			return nil, fmt.Errorf("control: disable WebRTC after auto failure: %w", fallbackErr)
+		}
+		d.Config.WebRTC.Enabled = false
+		d.Config.WebRTCSkipReason = reason
 	}
 	s.rtc = rtcSvc
 	s.desktopAuth = newDesktopAuthorizer()
@@ -219,6 +260,8 @@ func New(d Deps) (*Server, error) {
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", s.handleHealth)
+	mux.HandleFunc("GET /setup", s.handleSetupPage)
+	mux.HandleFunc("POST /api/setup", s.handleSetupComplete)
 	mux.HandleFunc("GET /login", s.handleLoginPage)
 	mux.HandleFunc("POST /api/session", s.handleLogin)
 	mux.HandleFunc("DELETE /api/session", s.handleLogout)
@@ -292,6 +335,10 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleLoginPage(w http.ResponseWriter, r *http.Request) {
+	if s.setup.pending() {
+		http.Redirect(w, r, "/setup", http.StatusSeeOther)
+		return
+	}
 	if _, _, ok := s.auth.session(r); ok {
 		http.Redirect(w, r, "/", http.StatusSeeOther)
 		return
@@ -388,6 +435,10 @@ func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleIndex(w http.ResponseWriter, r *http.Request) {
+	if s.setup.pending() {
+		http.Redirect(w, r, "/setup", http.StatusSeeOther)
+		return
+	}
 	csrf, expires, ok := s.auth.session(r)
 	if !ok {
 		http.Redirect(w, r, "/login", http.StatusSeeOther)

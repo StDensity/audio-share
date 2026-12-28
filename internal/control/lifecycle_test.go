@@ -17,16 +17,17 @@ import (
 )
 
 type fakeAgent struct {
-	mu       sync.Mutex
-	token    string
-	state    string
-	starts   int
-	stops    int
-	touches  int
-	activity time.Time
-	qrCalls  int
-	qrStatus int
-	loginURL string
+	mu              sync.Mutex
+	token           string
+	state           string
+	starts          int
+	stops           int
+	touches         int
+	activity        time.Time
+	qrCalls         int
+	qrStatus        int
+	loginURL        string
+	profileStarting bool
 }
 
 func (f *fakeAgent) auth(w http.ResponseWriter, r *http.Request) bool {
@@ -41,10 +42,11 @@ func (f *fakeAgent) snapshot() LifecycleStatus {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return LifecycleStatus{
-		State:         f.state,
-		Since:         time.Now().UTC(),
-		LastActivity:  f.activity,
-		IdleTimeoutMs: int64(30 * time.Minute / time.Millisecond),
+		ProfileStarting: f.profileStarting,
+		State:           f.state,
+		Since:           time.Now().UTC(),
+		LastActivity:    f.activity,
+		IdleTimeoutMs:   int64(30 * time.Minute / time.Millisecond),
 	}
 }
 

@@ -133,6 +133,8 @@ class ControlController(
     private var loggingOut: Boolean = false
     private var startupJob: Job? = null
     private var startupSequence: Int = 0
+    @Volatile
+    private var sessionEpoch: Long = 0L
     private var sseInitialStatePending: Boolean = false
     private var artistLookupJob: Job? = null
     private val resolvedArtists = mutableMapOf<String, DiscoveryArtist>()
@@ -161,6 +163,8 @@ class ControlController(
     private var searchCooldownUntil: Long = 0L
     private var libraryBusy: Boolean = false
     private var homeBusy: Boolean = false
+    @Volatile
+    private var homeRequestSeq: Long = 0L
     private var historyBusy: Boolean = false
     private var historySeq: Int = 0
     private var recommendationsBusy: Boolean = false
@@ -669,6 +673,10 @@ class ControlController(
         recommendationsBusy = false
         libraryCacheStale = false
         queueCacheStale = false
+        homeBusy = false
+        libraryBusy = false
+        queueBusy = false
+        homeRequestSeq += 1L
         historyBusy = false
         historySeq += 1
         plainStore.remove(KEY_CACHE_HOME)
@@ -705,6 +713,9 @@ class ControlController(
     }
 
     private fun cancelJobsForSessionEnd() {
+        sessionEpoch += 1L
+        homeRequestSeq += 1L
+        homeBusy = false
         homeJob?.cancel(); homeJob = null
         historyJob?.cancel(); historyJob = null
         recommendationsJob?.cancel(); recommendationsJob = null
@@ -4129,6 +4140,35 @@ class ControlController(
         return true
     }
 
+    private fun isHomeRequestCurrent(epoch: Long, seq: Long): Boolean =
+        !loggingOut &&
+            sessionEpoch == epoch &&
+            homeRequestSeq == seq &&
+            _ui.value.auth == AuthState.Main
+
+    private fun homeUnavailableMessage(data: HomeData): String =
+        data.error?.takeIf { it.isNotBlank() } ?: "Discovery is unavailable. Basic playback still works."
+
+    private fun isRetryableHomeUnavailable(error: String?): Boolean {
+        val normalized = error?.trim()?.lowercase().orEmpty()
+        return normalized.isEmpty() || normalized in HOME_RETRYABLE_ERRORS
+    }
+
+    private fun isRetryableHomeFailure(error: Throwable): Boolean = when (error) {
+        is ApiException -> error.status in 500..599 || error.status == 408 || error.status == 425
+        is IOException -> true
+        else -> false
+    }
+
+    private fun homeRetryLifecycleReady(): Boolean {
+        val ui = _ui.value
+        if (ui.loginRequired || ui.playback == "login_required") return false
+        return when (ui.state?.lifecycle?.state ?: "unavailable") {
+            "stopped", "failed", "stopping" -> false
+            else -> true
+        }
+    }
+
     fun loadHome(force: Boolean = false) {
         val ui = _ui.value
         if (ui.home != null && ui.home.available == true && !force) {
@@ -4144,43 +4184,79 @@ class ControlController(
         if (!discoveryReadyState({ status -> _ui.update { it.copy(homeStatus = status) } }, "Loading your music\u2026")) {
             return
         }
+        val epoch = sessionEpoch
+        val seq = ++homeRequestSeq
         homeBusy = true
         _ui.update { it.copy(homeBusy = true) }
         homeJob?.cancel()
         homeJob = scope.launch {
+            var failureMessage: String? = null
             try {
-                val data = withContext(ioDispatcher) { apiOrThrow().getHome() }
-                val available = data.available == true
-                if (available) {
-                    plainStore.putString(KEY_CACHE_HOME, AppJson.encodeToString(HomeData.serializer(), data))
+                for (attempt in 0..HOME_RETRY_DELAYS_MS.size) {
+                    if (!isHomeRequestCurrent(epoch, seq)) return@launch
+                    var retryable = false
+                    try {
+                        val data = withContext(ioDispatcher) { apiOrThrow().getHome() }
+                        if (!isHomeRequestCurrent(epoch, seq)) return@launch
+                        if (data.available == true) {
+                            plainStore.putString(
+                                KEY_CACHE_HOME,
+                                AppJson.encodeToString(HomeData.serializer(), data),
+                            )
+                            _ui.update { current ->
+                                if (!loggingOut && sessionEpoch == epoch &&
+                                    homeRequestSeq == seq && current.auth == AuthState.Main
+                                ) {
+                                    current.copy(home = data, homeStatus = null)
+                                } else {
+                                    current
+                                }
+                            }
+                            loadRecommendations(force)
+                            return@launch
+                        }
+                        failureMessage = homeUnavailableMessage(data)
+                        retryable = isRetryableHomeUnavailable(data.error)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        if (!isHomeRequestCurrent(epoch, seq)) return@launch
+                        if (e is ApiException && e.status == 401) return@launch
+                        if (e is ApiException && e.status == 429) {
+                            _ui.update {
+                                it.copy(searchCooldownSeconds = (e.retryAfterSeconds ?: 1L).toInt().coerceAtLeast(1))
+                            }
+                        }
+                        failureMessage = discoveryErrorText(e, "Home")
+                        retryable = isRetryableHomeFailure(e)
+                    }
+                    if (!retryable || attempt >= HOME_RETRY_DELAYS_MS.size) break
+                    if (!homeRetryLifecycleReady()) break
+                    delay(HOME_RETRY_DELAYS_MS[attempt])
+                    if (!isHomeRequestCurrent(epoch, seq)) return@launch
                 }
-                _ui.update {
-                    it.copy(
-                        home = data,
-                        homeStatus = if (available) null else DiscoveryStatus(
-                            data.error?.takeIf { e -> e.isNotBlank() }
-                                ?: "Discovery is unavailable. Basic playback still works.",
-                            true,
-                        ),
-                    )
-                }
-                if (available) loadRecommendations(force)
-            } catch (e: Exception) {
-                if (e is CancellationException) throw e
-                if (e is ApiException && e.status == 401) return@launch
-                if (e is ApiException && e.status == 429) {
-                    _ui.update { it.copy(searchCooldownSeconds = (e.retryAfterSeconds ?: 1L).toInt().coerceAtLeast(1)) }
-                }
-                _ui.update {
-                    it.copy(
-                        home = HomeData(available = false, error = discoveryErrorText(e, "Home")),
-                        homeStatus = DiscoveryStatus(discoveryErrorText(e, "Home"), true),
-                    )
+                if (!isHomeRequestCurrent(epoch, seq)) return@launch
+                val message = failureMessage ?: "Discovery is unavailable. Basic playback still works."
+                _ui.update { current ->
+                    if (!loggingOut && sessionEpoch == epoch &&
+                        homeRequestSeq == seq && current.auth == AuthState.Main
+                    ) {
+                        current.copy(
+                            home = HomeData(available = false, error = message),
+                            homeStatus = DiscoveryStatus(message, true),
+                        )
+                    } else {
+                        current
+                    }
                 }
             } finally {
-                homeBusy = false
-                homeCacheStale = false
-                _ui.update { it.copy(homeBusy = false) }
+                if (homeRequestSeq == seq) {
+                    homeBusy = false
+                    homeCacheStale = false
+                    _ui.update { current ->
+                        if (homeRequestSeq == seq) current.copy(homeBusy = false) else current
+                    }
+                }
             }
         }
     }
@@ -5595,5 +5671,15 @@ class ControlController(
         private val REPEAT_MODES = setOf("none", "context", "track")
         private const val SPOTIFY_STARTUP_TIMEOUT_MS = 20_000L
         private const val SPOTIFY_STARTUP_POLL_MS = 500L
+        private val HOME_RETRY_DELAYS_MS = longArrayOf(1_000L, 2_000L, 4_000L, 8_000L, 12_000L)
+        private val HOME_RETRYABLE_ERRORS = setOf(
+            "server_error",
+            "timeout",
+            "request_failed",
+            "graphql_error",
+            "bridge_unavailable",
+            "discovery is unavailable",
+            "unavailable",
+        )
     }
 }

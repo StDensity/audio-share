@@ -60,14 +60,9 @@ SESSION_HANDOVER.md
 # Publish only reviewed deployment templates; unknown files and private local
 # overlays under deploy/ remain ignored.
 deploy/*
-!deploy/phase2/
 !deploy/spicetify/
 !deploy/spike/
 !deploy/systemd/
-
-deploy/phase2/*
-!deploy/phase2/README.md
-!deploy/phase2/env.example
 
 deploy/spicetify/*
 !deploy/spicetify/Dockerfile
@@ -77,7 +72,6 @@ deploy/spicetify/*
 !deploy/spicetify/remote-bridge.test.js
 
 deploy/spike/*
-!deploy/spike/Dockerfile
 !deploy/spike/README.md
 !deploy/spike/audio-ready.sh
 !deploy/spike/healthcheck.sh
@@ -94,8 +88,8 @@ deploy/spike/*
 !deploy/spike/verify-cross-uid-mpris.sh
 
 deploy/systemd/*
-!deploy/systemd/remote-audio-phase2.service
-!deploy/systemd/remote-audio-phase2.user.service
+!deploy/systemd/remote-audio.service
+!deploy/systemd/remote-audio.user.service
 
 # Local backup and live-stack operator tooling is not part of the public source.
 scripts/_*.sh
@@ -118,7 +112,6 @@ docs/*
 !docs/android.md
 !docs/marketplace.md
 !docs/troubleshooting.md
-!docs/self-hosting.md
 
 # go.sum is intentionally not ignored: it must be committed if dependencies are
 # ever added.

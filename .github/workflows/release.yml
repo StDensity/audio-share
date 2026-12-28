@@ -1,0 +1,42 @@
+name: Release compose asset
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: GitHub release tag in vX.Y.Z form (image tags and binary version are derived from it)
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  compose:
+    name: Publish portable Compose file
+    runs-on: ubuntu-latest
+    env:
+      TAG: ${{ github.event.release.tag_name || inputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Render and validate portable Compose file
+        run: |
+          set -euo pipefail
+          node scripts/render-portable-compose.mjs --ref "$TAG" --output dist/compose.yaml
+          grep -Fq "image: spotify-spicetify:$TAG" dist/compose.yaml
+          grep -Fq "image: remote-audio-control:$TAG" dist/compose.yaml
+          grep -Fq "VERSION: $TAG" dist/compose.yaml
+          docker compose -f dist/compose.yaml config --quiet
+      - name: Attach Compose file to GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release upload "$TAG" dist/compose.yaml --clobber

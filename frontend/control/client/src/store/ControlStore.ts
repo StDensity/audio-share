@@ -724,8 +724,8 @@ export class ControlStore {
     if (this.webrtcStatusError === "expired") return "Session expired. Sign in again.";
     if (this.webrtcServerEnabled === false || this.webrtcStatusError === "unsupported") {
       return this.transportPreference === "webrtc"
-        ? "WebRTC is selected, but it is not enabled on this server. Choose HTTP only to play."
-        : "WebRTC is not enabled on this server. Auto and WebRTC will use HTTP here.";
+        ? "WebRTC is selected but unavailable. Choose Auto to play over HTTP."
+        : "WebRTC is unavailable on this server. Auto uses HTTP here.";
     }
     if (this.webrtcServerEnabled === null) return "Checking WebRTC availability\u2026";
     if (this.transportPreference === "http") {
@@ -1762,17 +1762,41 @@ export class ControlStore {
     if (!this.loginQRTimer && !this.loginQRBusy) void this.loadLoginQR();
   }
 
-  private scheduleLoginQR(delay: number): void {
+  private scheduleLoginQR(delay: number, stateChecks = 0): void {
     if (this.loginQRTimer) clearTimeout(this.loginQRTimer);
-    this.loginQRTimer = setTimeout(() => {
-      this.loginQRTimer = null;
+    const generation = this.loginQRGeneration;
+    this.loginQRTimer = setTimeout(async () => {
       if (!this.state || this.state.playback !== "login_required") return;
       if (document.hidden) {
         this.scheduleLoginQR(LOGIN_QR_REFRESH_MS);
         return;
       }
+      if (stateChecks > 0) {
+        if (await this.stillNeedsLoginQR(generation)) this.scheduleLoginQR(1000, stateChecks - 1);
+        return;
+      }
+      this.loginQRTimer = null;
       void this.loadLoginQR();
     }, delay);
+  }
+
+  // Spotify can remove the code before the next playback event arrives.
+  // Only a fresh server state can distinguish approval from a QR outage.
+  private checkLoginAfterQR(): void {
+    this.loginQR = { image: "", loginUrl: "", status: "Checking Spotify sign-in…", retryVisible: false };
+    // Check once a second until the next regular QR refresh.
+    this.scheduleLoginQR(1000, 4);
+    this.notify();
+  }
+
+  private async stillNeedsLoginQR(generation: number): Promise<boolean> {
+    const state = await this.api<StatePayload>("/api/state").catch(() => null);
+    if (generation !== this.loginQRGeneration || !this.loginRequired) return false;
+    if (state?.playback && state.playback !== "login_required") {
+      this.applyState(state);
+      return false;
+    }
+    return true;
   }
 
   async loadLoginQR(): Promise<void> {
@@ -1799,6 +1823,8 @@ export class ControlStore {
           retryVisible: false,
         };
       } else {
+        if (!(await this.stillNeedsLoginQR(generation))) return;
+        if (this.loginQR.image) return this.checkLoginAfterQR();
         this.loginQR = {
           image: "",
           status: "Login code unavailable. Retrying\u2026",
@@ -1813,9 +1839,13 @@ export class ControlStore {
         return;
       }
       const err = error as ApiError;
-      if (err && (err.status === 401 || err.status === 409)) {
+      if (err && err.status === 401) {
         this.scheduleLoginQR(LOGIN_QR_REFRESH_MS);
         return;
+      }
+      if (err?.status !== 429 && !(await this.stillNeedsLoginQR(generation))) return;
+      if (this.loginQR.image && (err?.status === 503 || err?.status === 409)) {
+        return this.checkLoginAfterQR();
       }
       let text = "Could not read the Spotify login code. Retrying\u2026";
       if (err && err.name === "AbortError") {
@@ -1826,7 +1856,7 @@ export class ControlStore {
         text = "The login code is not available yet. Retrying\u2026";
       }
       this.loginQR = {
-        ...this.loginQR,
+        loginUrl: "",
         image: "",
         status: text,
         retryVisible: true,
@@ -1881,7 +1911,7 @@ export class ControlStore {
       this.notify();
       return;
     }
-    if (lifecycle === "starting") {
+    if (lifecycle === "starting" || this.state.playback === "starting") {
       this.setHomeStatus("Spotify is starting\u2026", "info");
       this.notify();
       return;

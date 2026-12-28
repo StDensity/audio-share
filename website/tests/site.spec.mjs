@@ -7,6 +7,16 @@ test("the homepage and installation guide use the same repository", async ({ pag
   await expect(page.getByRole("link", { name: "License", exact: true })).toHaveAttribute("href", repo + "/blob/main/LICENSE");
   await page.goto("/docs/installation/");
   await expect(page.locator("main")).toContainText("git clone " + repo + ".git remote-audio");
+  await expect(page.locator("main")).toContainText("docker compose up -d");
+  await expect(page.locator("main")).not.toContainText("--access tailscale");
+  await expect(page.locator("main")).toContainText("Server URL");
+  await expect(page.locator("main")).toContainText("docker compose exec control cat /var/lib/audiocontrol/control-token");
+  for (const guide of ["installation", "android"]) {
+    await page.goto("/docs/" + guide + "/");
+    await expect(page.getByRole("link", { name: "GitHub Releases" })).toHaveAttribute(
+      "href", repo + "/releases",
+    );
+  }
 });
 
 test("UI SDK exposes named links in development", async ({ page }) => {
@@ -63,7 +73,7 @@ test("static navigation works without scripts", async ({ browser }) => {
   await page.getByRole("link", { name: "Docs", exact: true }).click();
   await page.locator('main a[href="/docs/installation/"]').first().click();
   await expect(page.locator("h1")).toHaveText(
-    "Get Spicetify Marketplace on your phone",
+    "Quick start",
   );
 });
 
@@ -75,8 +85,8 @@ test("every published guide is reachable and internal links resolve", async ({
   const guides = await page
     .locator("main a[href^='/docs/']")
     .evaluateAll((links) => [...new Set(links.map((a) => a.pathname))]);
-  expect(guides).toHaveLength(7);
-  expect(guides).toContain("/docs/self-hosting/");
+  expect(guides).toHaveLength(6);
+  expect(guides).not.toContain("/docs/self-hosting/");
   const targets = new Set();
   for (const guide of guides) {
     await page.goto(guide);

@@ -1316,7 +1316,7 @@ describe("WebRTC settings, connection details and notices", () => {
       </ControlContext.Provider>,
     );
     const webrtc = view.container.querySelector<HTMLButtonElement>("#transport-webrtc")!;
-    await waitFor(() => expect(view.container.querySelector("#transport-hint")?.textContent).toContain("not enabled"));
+    await waitFor(() => expect(view.container.querySelector("#transport-hint")?.textContent).toContain("Auto uses HTTP here"));
     expect(webrtc.disabled).toBe(true);
     expect(view.container.querySelector<HTMLButtonElement>("#transport-auto")?.disabled).toBe(false);
     expect(view.container.querySelector<HTMLButtonElement>("#transport-http")?.disabled).toBe(false);

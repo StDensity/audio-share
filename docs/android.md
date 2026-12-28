@@ -1,14 +1,36 @@
-# Connect Android
+# Android setup
 
-Follow the [Android build guide](../android/README.md#build-and-test). Install the debug APK on your test phone.
+Already running Remote Audio? Have your server's HTTPS address and control
+token ready. If you haven't set up the server yet, [start here](installation.md).
 
-1. Connect the phone to the private network that can reach your host.
-2. Enter the same HTTPS address you use for the web app. On the phone, `localhost` points to the phone itself.
-3. Choose how to sign in:
-   - Enter `CONTROL_TOKEN` for a **primary session**. This can manage Spotify extensions and the temporary desktop viewer.
-   - Scan the QR code from the computer for a **paired session**. This is playback-only and can be revoked from the primary session.
-4. Start playback. Spotify stays signed in on the host.
+## 1. Get the app
 
-If the browser works but the phone cannot connect, check that Android trusts the endpoint’s certificate and can resolve its hostname.
+On your phone, open [GitHub Releases](https://github.com/StDensity/audio-share/releases).
+Under **Assets**, download the latest Android **.apk** file. Tap the download
+and follow Android's installation prompts.
 
-[Marketplace](marketplace.md) · [All guides](README.md)
+If no APK is listed yet, open your server's HTTPS address in your phone's
+browser. You can listen and manage extensions there too.
+
+## 2. Sign in
+
+1. Use [Tailscale](https://tailscale.com/) or another private access service to make Remote Audio available over HTTPS on your phone.
+2. In the app, enter your HTTPS URL in **Server URL**.
+3. Enter your **Control token** and tap **Sign in**.
+
+[Find your control token](installation.md#4-connect-your-phone)
+
+## 3. Open Marketplace
+
+Tap **Start Spotify** if the player is stopped. Once you're signed in to
+Spotify, open **Settings → Spotify Desktop → Manage Extensions**.
+Select **Marketplace** in the desktop viewer and [choose an extension](marketplace.md).
+
+## Just want to listen?
+
+In the web app on your computer, select **Show pairing code**. On the Android
+sign-in screen, tap **Pair with QR code → Scan QR code**. Check the server
+address before confirming. This gives the phone playback access only.
+To manage extensions later, sign out and sign in with the control token.
+
+[Connection help](troubleshooting.md) · [All guides](README.md)
