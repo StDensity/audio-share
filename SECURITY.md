@@ -21,8 +21,7 @@ sign-in. Keep the control port on host loopback and never expose the setup
 page or container logs to untrusted networks.
 
 Public GHCR images (`ghcr.io/stdensity/audio-share-control` and
-`ghcr.io/stdensity/audio-share-runtime`) contain only Remote Audio components.
-They exclude Spotify, Spicetify and Marketplace; the runtime downloads those
+`ghcr.io/stdensity/audio-share-runtime`) exclude Spotify, Spicetify and Marketplace; the runtime downloads those
 from pinned, checksum-verified upstream releases into a local persisted volume
 at startup. Keep that volume, `.env`, backups and logs private, and never
 publish them. The Docker socket is never mounted, including for update checks.

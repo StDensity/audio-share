@@ -5,8 +5,7 @@ self-hosted Spotify setup. It configures the pinned official Spotify client with
 Spicetify, installs the required Remote Audio bridge and Marketplace, and
 exposes a loopback-only, allowlisted bridge for the client's own APIs.
 
-The public runtime image (`ghcr.io/stdensity/audio-share-runtime`) contains only
-Remote Audio components and excludes Spotify, Spicetify and Marketplace. On
+The public runtime image (`ghcr.io/stdensity/audio-share-runtime`) excludes Spotify, Spicetify and Marketplace. On
 first start, the runtime downloads pinned, checksum-verified upstream releases
 into a local persisted volume and shows progress in the browser.
 

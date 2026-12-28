@@ -2,7 +2,7 @@
 
 Run Spotify Desktop in Docker on a computer that stays on, then listen to or control it from your browser or Android phone.
 
-The public images (`ghcr.io/stdensity/audio-share-control` and `ghcr.io/stdensity/audio-share-runtime`) contain only Remote Audio components. Spotify Desktop, Spicetify and Marketplace are not included in the images. On first start, the runtime downloads pinned, checksum-verified upstream releases into its local persisted volume and shows progress in the browser.
+Spotify Desktop, Spicetify and Marketplace are not included in the images. On first start, the runtime downloads pinned, checksum-verified upstream releases into its local persisted volume and shows progress in the browser.
 
 ## Platform compatibility
 
@@ -25,7 +25,7 @@ Download `compose.yaml` from [GitHub Releases](https://github.com/StDensity/audi
 docker compose up -d
 ```
 
-The first start pulls both public images and downloads the pinned Spotify, Spicetify and Marketplace releases into the runtime's local persisted volume. This can take several minutes; progress is shown in the browser after you complete the setup claim below. If no release with `compose.yaml` is available yet, use [Start from source](#start-from-source).
+The first start pulls both public images and downloads the pinned Spotify, Spicetify and Marketplace releases into the runtime's local persisted volume. This can take several minutes; you can follow progress in the browser. If no release with `compose.yaml` is available yet, use [Start from source](#start-from-source).
 
 ## 2. Open Remote Audio
 
@@ -45,7 +45,7 @@ On the same computer, open <http://127.0.0.1:18090>. Enter the code, review the 
 
 ## 4. Connect your phone
 
-1. Install the latest signed Android APK from [GitHub Releases](https://github.com/StDensity/audio-share/releases).
+1. Install the latest signed Android APK from [GitHub Releases](https://github.com/StDensity/audio-share/releases). If no APK is available, open the private URL from step 2 in a browser on your phone.
 2. Use [Tailscale](https://tailscale.com/) or another private access service to give Remote Audio an HTTPS URL your phone can reach. [Set that URL in Remote Audio](configuration.md#private-https).
 3. See your control token by running this in the same folder on your computer. Keep it private.
 
@@ -68,6 +68,8 @@ docker compose up -d --build
 ```
 
 Docker builds the images locally from the checkout and starts the containers in the background. The first build can take several minutes. Then complete steps 2–4 above.
+
+## Updating
 
 - **Update a release install:** `docker compose up -d --pull always` updates both images. Set `AUDIO_SHARE_VERSION=vX.Y.Z` in `.env` to pin or roll back, then run the same command.
 - **Update a source checkout:** `git pull --ff-only`, then `docker compose up -d --build`.

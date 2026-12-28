@@ -4,7 +4,7 @@ This project is independent of Spotify and Spicetify. You sign in with your own
 account and are responsible for following the terms and licenses that apply to
 you.
 
-Public Remote Audio images contain only Remote Audio components. They do not
+Remote Audio images do not
 include Spotify, Spicetify or Marketplace binaries. On first start, the runtime
 downloads pinned, checksum-verified upstream releases into a private local
 volume on your computer. Those third-party components remain subject to their

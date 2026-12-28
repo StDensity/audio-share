@@ -2,8 +2,7 @@
 
 `deploy/spicetify/Dockerfile` defines the Spotify Desktop runtime with
 Spicetify. The `deploy/spike/` directory holds its runtime scripts. The public
-`ghcr.io/stdensity/audio-share-runtime` image contains only Remote Audio
-components and excludes Spotify, Spicetify and Marketplace; on first start the
+`ghcr.io/stdensity/audio-share-runtime` image excludes Spotify, Spicetify and Marketplace; on first start the
 runtime downloads pinned, checksum-verified upstream releases into a local
 persisted volume and shows progress in the browser.
 

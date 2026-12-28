@@ -1,19 +1,19 @@
-﻿# Remote Audio
+# Remote Audio
 
-Remote Audio is a self-hosted way to run Spotify Desktop on a computer you control and listen to or control it from a browser or Android phone. A Go control service streams shared Ogg/Opus audio and serves the React web client; a native Android app uses Media3 and optional WebRTC. Playback defaults to **Auto**, which tries WebRTC when available and falls back to HTTP.
+Run Spotify Desktop on your own computer and listen from your phone or browser. Search your library, manage the queue and open Spicetify Marketplace without going back to your desk.
+
+[Quick start](docs/installation.md) · [Android setup](docs/android.md) · [Updates and backups](docs/configuration.md#updates-and-backups)
 
 <img src="website/public/assets/player.png" width="320" alt="Remote Audio playing a track on Android">
 
 ## Features
 
-- **Browser and Android control** — play, pause, seek, volume, queue, search, library, playlists, lyrics and recommendations.
-- **Shared audio** — Ogg/Opus streaming with Auto, HTTP-only or explicit WebRTC transport.
-- **Android app** — Media3 playback, QR pairing for playback-only access, or control-token sign-in.
-- **Spotify Desktop integration** — confirm the one-time notice to enable Spicetify discovery, search, library and queue, and open Marketplace from your phone to manage desktop extensions. Basic playback keeps working if discovery is unavailable.
-- **Private-first defaults** — loopback-only control port, one-time browser setup claim, and a private HTTPS URL for phone access.
-- **Updates on your schedule** — Settings shows versions and update notices; Docker and Android installs stay manual.
+- Play, pause, seek and adjust the volume from Android or the web.
+- Listen over WebRTC with automatic HTTP fallback.
+- Pair a second device for listening without sharing your control token.
+- Check for updates in Settings and choose when to install them.
 
-Remote Audio is independent of Spotify and Spicetify. Public images contain only Remote Audio components; Spotify, Spicetify and Marketplace are downloaded from pinned, verified upstream releases into a local volume at startup.
+Remote Audio is independent of Spotify and Spicetify. The Docker images exclude Spotify Desktop, Spicetify and Marketplace. Your computer downloads and verifies them on first start.
 
 ## Platform compatibility
 
@@ -74,10 +74,10 @@ Playback defaults to **Auto**. If you use Tailscale and want to try WebRTC, see 
 
 ## Updates
 
-- **Release install:** `docker compose up -d --pull always` updates both images. To pin or roll back, set `AUDIO_SHARE_VERSION=vX.Y.Z` in `.env` next to `compose.yaml`, then run the same command again.
+- **Release install:** `docker compose up -d --pull always` updates both images. To pin or roll back, replace `vX.Y.Z` with a published version in `AUDIO_SHARE_VERSION=vX.Y.Z` in `.env` next to `compose.yaml`, then run the same command again.
 - **Source checkout:** `git pull --ff-only`, then `docker compose up -d --build`.
 
-Updates preserve your private volumes, state and `.env`. Back up those volumes and `.env` while stopped before updating, and keep the backups private. Web and Android Settings show versions and update notices, offer a manual check, and run automatic checks at most every 24 hours (which you can turn off). Checks read the latest stable GitHub Release; installs are manual, and Android downloads the signed release APK. No Docker socket is mounted.
+Before updating, [back up your volumes and settings](docs/configuration.md#updates-and-backups). Check the release notes for changes to the Compose file.
 
 ## Security
 

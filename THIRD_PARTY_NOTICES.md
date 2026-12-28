@@ -125,8 +125,7 @@ their license texts; review the exact image digests and Debian package
 manifests used for a build if you redistribute a built image.
 
 Public GHCR images (`ghcr.io/stdensity/audio-share-control` and
-`ghcr.io/stdensity/audio-share-runtime`) contain only Remote Audio components
-and exclude Spotify, Spicetify and Marketplace. At startup, the runtime
+`ghcr.io/stdensity/audio-share-runtime`) exclude Spotify, Spicetify and Marketplace. At startup, the runtime
 downloads pinned, checksum-verified releases of those third-party components
 directly from upstream into a local persisted volume. They remain subject to
 their own terms and licenses, are not redistributed in the images, and must not

@@ -11,7 +11,7 @@ Compose starts the Spicetify bridge automatically. Confirm the notice once durin
 - **Android app** — Kotlin/Jetpack Compose client with Media3 playback and optional WebRTC transport. See [Android build instructions](../android/README.md).
 - **Web client** — React/TypeScript control UI served by the control service; see the [frontend notes](../frontend/control/client/README.md).
 
-No Docker socket is mounted. Updates and update checks do not need Docker access.
+The app checks GitHub for updates without access to the Docker socket. Run Docker commands on the host to install them.
 
 ## Compose files
 
@@ -60,7 +60,9 @@ Use the update path for your install. Updates preserve your private volumes, ses
 docker compose up -d --pull always
 ```
 
-This pulls the latest stable images for both services. To pin a version or roll back, set it in `.env` next to `compose.yaml` and run the same command:
+By default this pulls the latest stable images for both services. Read the release notes first. If a release requires a new Compose file, download it into the same folder and keep your `.env`.
+
+To pin a version or roll back, replace `vX.Y.Z` below with a published tag in `.env` and run the same command. Use the Compose file from that release. Changing the image tag does not undo changes to stored data.
 
 ```dotenv
 AUDIO_SHARE_VERSION=vX.Y.Z

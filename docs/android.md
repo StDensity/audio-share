@@ -28,10 +28,12 @@ manual check to look for updates; automatic checks run at most once every 24
 hours and can be turned off. Update notices come from the latest stable GitHub
 Release.
 
-When an update is available, the app downloads the signed release APK; Android
-prompts you to install it manually over the existing app. Update checks do not
-use a Docker socket and do not change your server. See [updates and backups](configuration.md#updates-and-backups)
-for server updates.
+To update, download the signed APK and open it on your phone. Android will
+ask you to confirm installation. If you previously installed a debug APK with
+the same app ID, Android may reject the release signature. Make sure you can
+sign in again before uninstalling a debug build, since uninstalling clears
+local app data. See [updates and backups](configuration.md#updates-and-backups)
+to update the server separately.
 
 ## 4. Open Marketplace
 
