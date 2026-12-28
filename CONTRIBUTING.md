@@ -32,7 +32,7 @@ docker compose -f compose.dev.yaml config --quiet
 node --test tests/compose/compose.test.mjs scripts/render-portable-compose.test.mjs
 ```
 
-For Android (JDK 17 and Android SDK Platform 35):
+For Android (JDK 17, Android SDK Platform 37.2 and Build-Tools 36.0.0):
 
 ```sh
 cd android
