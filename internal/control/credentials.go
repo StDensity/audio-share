@@ -27,18 +27,17 @@ const (
 	sessionRolePrimary = "primary"
 	sessionRolePaired  = "paired"
 
-	defaultPairGrantTTL        = 2 * time.Minute
-	defaultPairedSessionTTL    = 30 * 24 * time.Hour
-	maxPairedSessions          = 32
-	maxOutstandingPairGrants   = 128
-	pairGrantBytes             = 20 // 160 bits, encoded as 32 base32 characters
-	pairGrantIDBytes           = 12
-	pairGrantRetention         = 10 * time.Minute
-	maxSessionLabelRunes       = 48
-	maxCredentialStateBytes    = 1 << 20
-	credentialStateVersion     = 1
-	credentialStatePermissions = 0o600
-	credentialDirPermissions   = 0o700
+	defaultPairGrantTTL      = 2 * time.Minute
+	defaultPairedSessionTTL  = 30 * 24 * time.Hour
+	maxPairedSessions        = 32
+	maxOutstandingPairGrants = 128
+	pairGrantBytes           = 20 // 160 bits, encoded as 32 base32 characters
+	pairGrantIDBytes         = 12
+	pairGrantRetention       = 10 * time.Minute
+	maxSessionLabelRunes     = 48
+	maxCredentialStateBytes  = 1 << 20
+	credentialStateVersion   = 1
+	credentialDirPermissions = 0o700
 )
 
 var (
@@ -186,37 +185,7 @@ func (s *sessionStore) persistLocked() error {
 		return fmt.Errorf("encode credential state: %w", err)
 	}
 	data = append(data, '\n')
-	tmp, err := os.CreateTemp(dir, ".credential-state-*.tmp")
-	if err != nil {
-		return fmt.Errorf("create credential state temp file: %w", err)
-	}
-	name := tmp.Name()
-	cleanup := true
-	defer func() {
-		if cleanup {
-			_ = os.Remove(name)
-		}
-	}()
-	if err := tmp.Chmod(credentialStatePermissions); err != nil {
-		_ = tmp.Close()
-		return fmt.Errorf("secure credential state temp file: %w", err)
-	}
-	if _, err := tmp.Write(data); err != nil {
-		_ = tmp.Close()
-		return fmt.Errorf("write credential state temp file: %w", err)
-	}
-	if err := tmp.Sync(); err != nil {
-		_ = tmp.Close()
-		return fmt.Errorf("sync credential state temp file: %w", err)
-	}
-	if err := tmp.Close(); err != nil {
-		return fmt.Errorf("close credential state temp file: %w", err)
-	}
-	if err := os.Rename(name, s.path); err != nil {
-		return fmt.Errorf("replace credential state: %w", err)
-	}
-	cleanup = false
-	return nil
+	return writePrivateFile(s.path, data)
 }
 
 func (s *sessionStore) pruneLocked(now time.Time) bool {

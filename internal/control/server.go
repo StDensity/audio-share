@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"html/template"
 	"io/fs"
 	"log/slog"
 	"math"
@@ -58,7 +59,7 @@ type Server struct {
 	bridge            bridgeAPI
 	session           *sessionResolver
 	rtc               *rtc.Service
-	mockPlay          func(discoveryTrack)
+	mockPlay          func()
 	log               *slog.Logger
 	version           string
 	ffmpegVersion     string
@@ -73,7 +74,7 @@ type Server struct {
 	indexPage         []byte
 	loginPage         []byte
 	desktopPage       []byte
-	setupPage         []byte
+	setupPage         *template.Template
 	setup             *setupManager
 	discoveryApproved atomic.Bool
 
@@ -107,7 +108,7 @@ func New(d Deps) (*Server, error) {
 	if err != nil {
 		return nil, fmt.Errorf("control: embedded desktop page: %w", err)
 	}
-	setupPage, err := fs.ReadFile(frontend.Files, "control/setup.html")
+	setupPage, err := template.ParseFS(frontend.Files, "control/setup.html")
 	if err != nil {
 		return nil, fmt.Errorf("control: embedded setup page: %w", err)
 	}
@@ -158,10 +159,11 @@ func New(d Deps) (*Server, error) {
 		// browser suite can exercise Home/Search/Library/Queue without Spotify.
 		bridge = newMockBridge()
 	}
-	var mockPlay func(discoveryTrack)
-	if _, ok := bridge.(*mockBridge); ok {
+	var mockPlay func()
+	if mb, ok := bridge.(*mockBridge); ok {
 		if mp, ok := d.Provider.(*provider.Mock); ok {
-			mockPlay = func(t discoveryTrack) {
+			mockPlay = func() {
+				t := mb.nowPlaying()
 				mp.PlayTrack(provider.Track{
 					Title:      t.Name,
 					Artist:     strings.Join(t.Artists, ", "),
@@ -205,7 +207,7 @@ func New(d Deps) (*Server, error) {
 			fileServer.ServeHTTP(w, r)
 		}),
 	}
-	s.discoveryApproved.Store(initialDiscovery)
+	s.discoveryApproved.Store(initialDiscovery && !d.Config.discoveryDisabled)
 	if bridge != nil {
 		bridge = &gatedBridge{inner: bridge, approved: s.discoveryApproved.Load}
 	}
@@ -217,7 +219,7 @@ func New(d Deps) (*Server, error) {
 		s.desktop = lifecycle
 	}
 	if setup.pending() {
-		s.log.Warn("first-run setup is required; open the loopback URL, enter this one-time setup code, and confirm Spotify discovery",
+		s.log.Warn("first-run setup is required; open the loopback URL and enter this one-time setup code",
 			"setupCode", setup.codeHint())
 	}
 	source := d.Source
@@ -918,7 +920,14 @@ func (s *Server) sameOrigin(r *http.Request) bool {
 			// host. The control sits behind a TLS terminator, so the request's
 			// own scheme cannot establish the public origin; comparing only
 			// the host would accept an http Origin for an https deployment.
-			return normalized == s.cfg.AllowedOrigin
+			if normalized == s.cfg.AllowedOrigin {
+				return true
+			}
+			// Only permit the loopback alias when explicitly allowlisted and
+			// the browser is posting to its own host on the configured port.
+			return len(s.cfg.AllowedHosts) > 0 && u.Scheme == "http" &&
+				u.Hostname() == "localhost" && strings.EqualFold(u.Host, r.Host) &&
+				s.cfg.AllowedOrigin == "http://127.0.0.1:"+u.Port()
 		}
 		// Development (no configured public origin): a same-host Origin is
 		// accepted, matching the browser's own document origin.

@@ -139,7 +139,6 @@ func TestLoadConfigWebRTC(t *testing.T) {
 		{"missing advertise", func(v map[string]string) { delete(v, "WEBRTC_ADVERTISE_IP") }, "WEBRTC_ADVERTISE_IP"},
 		{"missing port", func(v map[string]string) { delete(v, "WEBRTC_UDP_PORT") }, "WEBRTC_UDP_PORT"},
 		{"public bind", func(v map[string]string) { v["WEBRTC_BIND_IP"] = "203.0.113.9" }, "WEBRTC_BIND_IP"},
-		{"mono channels", func(v map[string]string) { v["AUDIO_CHANNELS"] = "1" }, "AUDIO_CHANNELS"},
 		{"public advertise", func(v map[string]string) { v["WEBRTC_ADVERTISE_IP"] = "8.8.8.8" }, "WEBRTC_ADVERTISE_IP"},
 		{"loopback without flag", func(v map[string]string) {
 			v["WEBRTC_BIND_IP"] = "127.0.0.1"

@@ -35,17 +35,19 @@ type setupState struct {
 }
 
 type setupManager struct {
-	mu      sync.Mutex
-	path    string
-	managed bool
-	state   setupState
-	code    string
+	mu                sync.Mutex
+	path              string
+	managed           bool
+	discoveryDisabled bool
+	state             setupState
+	code              string
 }
 
 func newSetupManager(cfg *Config) (*setupManager, error) {
 	m := &setupManager{
-		path:    strings.TrimSpace(cfg.SetupFile),
-		managed: cfg.ManagedSetup,
+		path:              strings.TrimSpace(cfg.SetupFile),
+		managed:           cfg.ManagedSetup,
+		discoveryDisabled: cfg.discoveryDisabled,
 	}
 	if m.managed && m.path == "" && strings.TrimSpace(cfg.StateFile) != "" {
 		m.path = filepath.Join(filepath.Dir(cfg.StateFile), "setup.json")
@@ -106,7 +108,7 @@ func (m *setupManager) discoveryApproved() bool {
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	return !m.state.ClaimedAt.IsZero() && m.state.DiscoveryApproved
+	return !m.discoveryDisabled && !m.state.ClaimedAt.IsZero() && m.state.DiscoveryApproved
 }
 
 func (m *setupManager) codeHint() string {
@@ -134,7 +136,7 @@ func (m *setupManager) claim(code string) (bool, bool, error) {
 	next := setupState{
 		Version:           setupStateVersion,
 		ClaimedAt:         time.Now().UTC(),
-		DiscoveryApproved: true,
+		DiscoveryApproved: !m.discoveryDisabled,
 	}
 	if err := m.persistLocked(next); err != nil {
 		return false, false, err

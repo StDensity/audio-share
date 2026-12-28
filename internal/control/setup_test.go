@@ -20,21 +20,15 @@ import (
 func managedTestConfig(t *testing.T) *Config {
 	t.Helper()
 	dir := t.TempDir()
-	cfg := testConfig()
-	cfg.Token = ""
-	cfg.ManagedSetup = true
-	cfg.TokenFile = filepath.Join(dir, "control-token")
-	cfg.SetupFile = filepath.Join(dir, "setup.json")
-	cfg.StateFile = filepath.Join(dir, "sessions.json")
-	cfg.AllowedOrigin = ""
-	cfg.AllowedHosts = nil
-	cfg.SecureCookies = false
-	cfg.Provider = ProviderMock
-	token, _, err := loadOrCreateSecret(cfg.TokenFile)
+	v := validEnv()
+	delete(v, "CONTROL_TOKEN")
+	v["CONTROL_TOKEN_FILE"] = filepath.Join(dir, "control-token")
+	v["CONTROL_SETUP_FILE"] = filepath.Join(dir, "setup.json")
+	v["CONTROL_STATE_FILE"] = filepath.Join(dir, "sessions.json")
+	cfg, err := LoadConfig(env(v))
 	if err != nil {
 		t.Fatal(err)
 	}
-	cfg.Token = token
 	return cfg
 }
 
@@ -147,6 +141,9 @@ func TestManagedSetupGateAndHTTPClaim(t *testing.T) {
 	if api.discoveryApproved.Load() {
 		t.Fatal("discovery must remain gated before claim")
 	}
+	if _, err := api.bridge.status(t.Context()); err != errBridgeUnavailable {
+		t.Fatalf("unclaimed bridge status: %v", err)
+	}
 	code := api.setup.codeHint()
 	srv := httptest.NewServer(api.Handler())
 	t.Cleanup(srv.Close)
@@ -168,6 +165,13 @@ func TestManagedSetupGateAndHTTPClaim(t *testing.T) {
 	_ = resp.Body.Close()
 	if !strings.Contains(string(body), "Enable discovery and continue") {
 		t.Fatal("setup page missing acknowledgement form")
+	}
+	peer := newClient()
+	login(t, peer, srv.URL, cfg.Token)
+	var pending apiDiscoveryHome
+	resp = getDiscoveryJSON(t, peer, srv.URL+"/api/home", &pending)
+	if resp.StatusCode != http.StatusOK || pending.Available {
+		t.Fatalf("unclaimed home status=%d, available=%v", resp.StatusCode, pending.Available)
 	}
 	postSetup := func(values url.Values) *http.Response {
 		req, err := http.NewRequest(http.MethodPost, srv.URL+"/api/setup", strings.NewReader(values.Encode()))
@@ -195,6 +199,11 @@ func TestManagedSetupGateAndHTTPClaim(t *testing.T) {
 	if api.setup.pending() || !api.discoveryApproved.Load() {
 		t.Fatal("claim should enable discovery")
 	}
+	var home apiDiscoveryHome
+	getDiscoveryJSON(t, client, srv.URL+"/api/home", &home)
+	if !home.Available {
+		t.Fatalf("home unavailable after claim: %s", home.Error)
+	}
 	// A second claim is rejected and the setup code is gone.
 	resp = postSetup(url.Values{"code": {code}, "acknowledge": {"on"}})
 	if resp.Request.URL.Path != "/" && resp.Request.URL.Path != "/login" && resp.Request.URL.Path != "/setup" {
@@ -202,5 +211,58 @@ func TestManagedSetupGateAndHTTPClaim(t *testing.T) {
 	}
 	if !api.setup.discoveryApproved() || api.setup.codeHint() != "" {
 		t.Fatal("claimed setup must stay complete with no reusable code")
+	}
+}
+
+func TestManagedSetupExplicitOptOut(t *testing.T) {
+	dir := t.TempDir()
+	v := validEnv()
+	delete(v, "CONTROL_TOKEN")
+	v["APP_ENV"] = "production"
+	v["CONTROL_PROVIDER"] = ProviderMPRIS
+	v["CONTROL_TOKEN_FILE"] = filepath.Join(dir, "token")
+	v["CONTROL_STATE_FILE"] = filepath.Join(dir, "sessions.json")
+	v["CONTROL_ALLOWED_HOSTS"] = "127.0.0.1:18090,localhost:18090"
+	v["CONTROL_ORIGIN"] = "http://127.0.0.1:18090"
+	v["CONTROL_COOKIE_SECURE"] = "false"
+	v["DISCOVERY_APPROVED"] = "false"
+	start := func() *Server {
+		cfg, err := LoadConfig(env(v))
+		if err != nil {
+			t.Fatal(err)
+		}
+		api, err := New(Deps{Config: cfg, Provider: provider.NewMock(), Streams: http.NotFoundHandler(), Logger: slog.New(slog.NewTextHandler(io.Discard, nil))})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(api.Close)
+		return api
+	}
+	api := start()
+	const origin = "http://localhost:18090"
+	page := httptest.NewRecorder()
+	api.Handler().ServeHTTP(page, httptest.NewRequest("GET", origin+"/setup", nil))
+	if !strings.Contains(page.Body.String(), "Claim server") || strings.Contains(page.Body.String(), "acknowledge") {
+		t.Fatal("opt-out should not request discovery approval")
+	}
+	for _, source := range []string{"http://localhost:18091", "https://localhost:18090", "http://other.example", origin} {
+		req := httptest.NewRequest("POST", origin+"/api/setup", strings.NewReader("code="+api.setup.codeHint()))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		req.Header.Set("Origin", source)
+		w := httptest.NewRecorder()
+		api.Handler().ServeHTTP(w, req)
+		if source != origin && w.Code != 403 {
+			t.Fatalf("origin %s returned %d", source, w.Code)
+		}
+		if source == origin && w.Code != 303 {
+			t.Fatalf("localhost setup returned %d: %s", w.Code, w.Body.String())
+		}
+	}
+	if api.setup.pending() || api.discoveryApproved.Load() {
+		t.Fatal("expected claimed setup with discovery off")
+	}
+	restarted := start()
+	if restarted.setup.pending() || restarted.discoveryApproved.Load() {
+		t.Fatal("opt-out lost after restart")
 	}
 }

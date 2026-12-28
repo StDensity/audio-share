@@ -1,7 +1,6 @@
 package control
 
 import (
-	"bytes"
 	"net/http"
 	"strings"
 )
@@ -15,9 +14,9 @@ func (s *Server) handleSetupPage(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/login", http.StatusSeeOther)
 		return
 	}
-	page := s.setupPage
+	var msg string
 	if code := r.URL.Query().Get("error"); code != "" {
-		msg := "The setup code did not match. Check the control container logs and try again."
+		msg = "The setup code did not match. Check the control container logs and try again."
 		switch code {
 		case "ack":
 			msg = "Confirm the Spotify setup acknowledgement before continuing."
@@ -28,12 +27,15 @@ func (s *Server) handleSetupPage(w http.ResponseWriter, r *http.Request) {
 		case "unavailable":
 			msg = "Setup has already been completed. Sign in with your control token."
 		}
-		notice := []byte(`<p class="message error" role="alert">` + msg + `</p>`)
-		page = bytes.Replace(page, []byte("<!--SETUP_ERROR-->"), notice, 1)
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
-	_, _ = w.Write(page)
+	if err := s.setupPage.Execute(w, struct {
+		Error             string
+		DiscoveryDisabled bool
+	}{msg, s.cfg.discoveryDisabled}); err != nil {
+		s.log.Error("render setup page", "error", err)
+	}
 }
 
 func (s *Server) handleSetupComplete(w http.ResponseWriter, r *http.Request) {
@@ -59,7 +61,7 @@ func (s *Server) handleSetupComplete(w http.ResponseWriter, r *http.Request) {
 	}
 	ack := strings.ToLower(strings.TrimSpace(r.PostFormValue("acknowledge")))
 	acknowledged := ack == "on" || ack == "true" || ack == "1" || ack == "yes"
-	if !acknowledged {
+	if !s.cfg.discoveryDisabled && !acknowledged {
 		http.Redirect(w, r, "/setup?error=ack", http.StatusSeeOther)
 		return
 	}
@@ -80,7 +82,7 @@ func (s *Server) handleSetupComplete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.loginLimit.reset(ip)
-	s.discoveryApproved.Store(true)
+	s.discoveryApproved.Store(s.setup.discoveryApproved())
 	label := strings.TrimSpace(r.PostFormValue("device"))
 	if label == "" {
 		label = "Browser session"
@@ -92,6 +94,6 @@ func (s *Server) handleSetupComplete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.auth.setCookies(w, session, csrf, expires)
-	s.log.Info("first-run setup claimed", "remote", ip, "discoveryApproved", true)
+	s.log.Info("first-run setup claimed", "remote", ip, "discoveryApproved", s.discoveryApproved.Load())
 	http.Redirect(w, r, "/", http.StatusSeeOther)
 }

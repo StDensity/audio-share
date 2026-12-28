@@ -478,9 +478,7 @@ func (s *Server) handlePlayURI(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if s.mockPlay != nil {
-		if mb, ok := s.bridge.(*mockBridge); ok {
-			s.mockPlay(mb.nowPlaying())
-		}
+		s.mockPlay()
 	}
 	// Playing a discovery item is an explicit play intent: clear a prior manual
 	// pause so a later disconnect can pause/resume consistently. This also lets

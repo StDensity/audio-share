@@ -904,6 +904,14 @@ func TestDiscoveryPlayURI(t *testing.T) {
 		}
 	})
 
+	t.Run("player reports track b as current", func(t *testing.T) {
+		var state apiState
+		getDiscoveryJSON(t, client, srv.URL+"/api/state", &state)
+		if state.Track.TrackID != trackB {
+			t.Fatalf("player track = %q, want %q", state.Track.TrackID, trackB)
+		}
+	})
+
 	t.Run("queue reports track b as current", func(t *testing.T) {
 		var queue apiDiscoveryQueue
 		resp := getDiscoveryJSON(t, client, srv.URL+"/api/queue", &queue)

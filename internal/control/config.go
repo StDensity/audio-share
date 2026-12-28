@@ -55,6 +55,7 @@ type Config struct {
 	BridgeTokenFile   string
 	BridgeTimeout     time.Duration
 	DiscoveryApproved bool
+	discoveryDisabled bool // Explicit opt-out takes precedence over saved setup.
 	// BridgeEnabled is false only when ENABLE_BRIDGE=0/false (legacy
 	// MPRIS-only installations). Fresh installs enable the bridge plumbing and
 	// gate access on the runtime setup acknowledgement.
@@ -234,6 +235,7 @@ func LoadConfig(getenv func(string) string) (*Config, error) {
 		c.DiscoveryApproved = false
 	}
 	c.BridgeEnabled = l.boolean("ENABLE_BRIDGE", true)
+	c.discoveryDisabled = !c.BridgeEnabled || (rawDiscoveryApproved != "" && !c.DiscoveryApproved)
 	if !c.BridgeEnabled {
 		c.BridgeSocket = ""
 		c.BridgeTokenFile = ""
