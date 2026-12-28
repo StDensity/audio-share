@@ -4,6 +4,13 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_call:
+    inputs:
+      ref:
+        description: Optional git ref/commit to test (used by the release workflow)
+        required: false
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -14,6 +21,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+          persist-credentials: false
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
@@ -26,6 +36,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+          persist-credentials: false
       - uses: actions/setup-node@v7
         with:
           node-version: 22
@@ -36,10 +49,13 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+          persist-credentials: false
       - uses: actions/setup-node@v7
         with:
           node-version: 22
-      - run: node --test tests/compose/compose.test.mjs scripts/render-portable-compose.test.mjs
+      - run: node --test tests/compose/compose.test.mjs tests/compose/release-pipeline.test.mjs scripts/render-portable-compose.test.mjs
       - name: Validate Compose configurations
         run: |
           set -euo pipefail
@@ -48,13 +64,18 @@ jobs:
           (cd "$fresh_dir" && docker compose -f "$GITHUB_WORKSPACE/compose.yaml" config --quiet)
           docker compose --env-file .env.example config --quiet
           docker compose -f compose.dev.yaml config --quiet
-          # Portable single-file release artifact with tags/version derived from
-          # a vX.Y.Z tag; v0.0.0 is only a synthetic CI fixture.
+          # Portable single-file release artifact pulls GHCR images (default
+          # latest) and can be pinned with AUDIO_SHARE_VERSION=vX.Y.Z.
           node scripts/render-portable-compose.mjs --ref v0.0.0 --output "$fresh_dir/portable-compose.yaml"
-          grep -q 'spotify-spicetify:v0\.0\.0' "$fresh_dir/portable-compose.yaml"
-          grep -q 'remote-audio-control:v0\.0\.0' "$fresh_dir/portable-compose.yaml"
-          grep -q 'VERSION: v0\.0\.0' "$fresh_dir/portable-compose.yaml"
+          grep -Fq 'image: ghcr.io/stdensity/audio-share-control:${AUDIO_SHARE_VERSION:-latest}' "$fresh_dir/portable-compose.yaml"
+          grep -Fq 'image: ghcr.io/stdensity/audio-share-runtime:${AUDIO_SHARE_VERSION:-latest}' "$fresh_dir/portable-compose.yaml"
+          ! grep -Eq '^[[:space:]]*build:[[:space:]]*' "$fresh_dir/portable-compose.yaml"
+          ! grep -Eq '^[[:space:]]*pull_policy:' "$fresh_dir/portable-compose.yaml"
+          ! grep -Eq '^[[:space:]]*image:[[:space:]]*(spotify-spicetify|remote-audio-control):' "$fresh_dir/portable-compose.yaml"
           (cd "$fresh_dir" && docker compose -f portable-compose.yaml config --quiet)
+          pinned_config=$(cd "$fresh_dir" && AUDIO_SHARE_VERSION=v0.0.0 docker compose -f portable-compose.yaml config)
+          printf '%s\n' "$pinned_config" | grep -Fq 'ghcr.io/stdensity/audio-share-control:v0.0.0'
+          printf '%s\n' "$pinned_config" | grep -Fq 'ghcr.io/stdensity/audio-share-runtime:v0.0.0'
           # Legacy .env compatibility (no new optional keys).
           legacy_env=$(mktemp)
           cat > "$legacy_env" <<'EOF'
@@ -75,6 +96,9 @@ jobs:
         working-directory: frontend/control/client
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+          persist-credentials: false
       - uses: actions/setup-node@v7
         with:
           node-version: 22
@@ -102,6 +126,9 @@ jobs:
         working-directory: website
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+          persist-credentials: false
       - uses: actions/setup-node@v7
         with:
           node-version: 26
@@ -118,6 +145,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+          persist-credentials: false
       - uses: actions/setup-java@v6
         with:
           distribution: temurin

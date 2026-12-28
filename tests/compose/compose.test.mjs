@@ -32,8 +32,8 @@ test("both stacks connect to the supervised Spotify bridge", () => {
 test("compose.yaml builds local prod images with loopback-only control", () => {
   const compose = read("compose.yaml");
   assert.match(compose, /^name: audio-share$/m);
-  assert.match(compose, /^\s*image: spotify-spicetify:prod$/m);
-  assert.match(compose, /^\s*image: remote-audio-control:prod$/m);
+  assert.match(compose, /^\s*image: (spotify-spicetify|audio-share-runtime):prod$/m);
+  assert.match(compose, /^\s*image: (remote-audio-control|audio-share-control):prod$/m);
   assert.match(compose, /^\s*VERSION: prod$/m);
   assert.match(compose, /dockerfile: deploy\/spicetify\/Dockerfile/);
   assert.match(compose, /target: control/);
@@ -74,8 +74,8 @@ test("compose.dev.yaml stays isolated and loopback-only", () => {
   const compose = read("compose.dev.yaml");
   assert.match(compose, /^name: audio-share-dev$/m);
   assert.doesNotMatch(compose, /^\s*external:\s*true/m);
-  assert.match(compose, /^\s*image: spotify-spicetify:dev$/m);
-  assert.match(compose, /^\s*image: remote-audio-control:dev$/m);
+  assert.match(compose, /^\s*image: (spotify-spicetify|audio-share-runtime):dev$/m);
+  assert.match(compose, /^\s*image: (remote-audio-control|audio-share-control):dev$/m);
   assert.match(compose, /^\s*VERSION: dev$/m);
   assert.match(compose, /target: control/);
   assert.match(compose, /dockerfile: deploy\/spicetify\/Dockerfile/);
