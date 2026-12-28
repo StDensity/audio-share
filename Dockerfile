@@ -29,7 +29,7 @@ COPY frontend/control ./frontend/control
 RUN cd frontend/control/client && npm run build
 
 # ---- build -----------------------------------------------------------------
-FROM golang:1.25-trixie@sha256:2c4c60ef415fbfa5e90300722293bef36c5e63fae17570ce18f580af933dbd73 AS build
+FROM golang:1.27-trixie@sha256:9e90ede802d84ae4c908cea5ebd9751386bd5c925d94e51c45b38844341e4e50 AS build
 
 ENV CGO_ENABLED=0 \
     GOTOOLCHAIN=local \
@@ -56,7 +56,7 @@ RUN go build -trimpath \
 # pipeline (including FFmpeg capture/encode) is exercised with
 # `go test -race ./...`. Race detection needs cgo, so this stage differs from
 # the release build, which stays CGO_ENABLED=0.
-FROM golang:1.25-trixie@sha256:2c4c60ef415fbfa5e90300722293bef36c5e63fae17570ce18f580af933dbd73 AS test
+FROM golang:1.27-trixie@sha256:9e90ede802d84ae4c908cea5ebd9751386bd5c925d94e51c45b38844341e4e50 AS test
 
 ENV CGO_ENABLED=1 \
     GOTOOLCHAIN=local \
