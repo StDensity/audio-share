@@ -1,42 +1,84 @@
+# Group monthly version updates by project. Security updates stay separate.
 version: 2
 updates:
   - package-ecosystem: github-actions
     directory: /
     schedule:
       interval: monthly
+    groups:
+      actions:
+        applies-to: version-updates
+        patterns:
+          - "*"
   - package-ecosystem: gomod
     directory: /
     schedule:
       interval: monthly
+    groups:
+      go-modules:
+        applies-to: version-updates
+        patterns:
+          - "*"
   - package-ecosystem: npm
     directory: /frontend/control/client
     schedule:
       interval: monthly
+    groups:
+      web-client:
+        applies-to: version-updates
+        patterns:
+          - "*"
   - package-ecosystem: npm
     directory: /tests/browser
     schedule:
       interval: monthly
+    groups:
+      browser-tests:
+        applies-to: version-updates
+        patterns:
+          - "*"
   - package-ecosystem: npm
     directory: /website
     schedule:
       interval: monthly
+    groups:
+      website:
+        applies-to: version-updates
+        patterns:
+          - "*"
   - package-ecosystem: gradle
     directory: /android
     schedule:
       interval: monthly
+    groups:
+      android:
+        applies-to: version-updates
+        patterns:
+          - "*"
   - package-ecosystem: docker
     directory: /
     schedule:
       interval: monthly
-  - package-ecosystem: docker
-    directory: /deploy/spike
-    schedule:
-      interval: monthly
+    groups:
+      control-images:
+        applies-to: version-updates
+        patterns:
+          - "*"
   - package-ecosystem: docker
     directory: /deploy/spicetify
     schedule:
       interval: monthly
+    groups:
+      spotify-images:
+        applies-to: version-updates
+        patterns:
+          - "*"
   - package-ecosystem: docker-compose
     directory: /
     schedule:
       interval: monthly
+    groups:
+      compose-images:
+        applies-to: version-updates
+        patterns:
+          - "*"
