@@ -14,7 +14,9 @@
 # Plan format (one child per line, '#' comments allowed):
 #   name|required|command|ready-command
 #
-#   required      "required" or "optional"
+#   required      "required", "optional" or "oneshot"
+#                 oneshot children run once at start, are never restarted, and
+#                 a non-zero exit does not shut down the container
 #   command       shell snippet run with `bash -c`; start it with `exec` so the
 #                 recorded PID is the service, not a wrapper shell
 #   ready-command optional shell snippet polled once at initial start
@@ -126,9 +128,9 @@ load_plan() {
             exit 2
         fi
         case "$required" in
-            required|optional) ;;
+            required|optional|oneshot) ;;
             *)
-                log "FATAL: plan line $lineno: required must be 'required' or 'optional'"
+                log "FATAL: plan line $lineno: required must be 'required', 'optional' or 'oneshot'"
                 exit 2
                 ;;
         esac
@@ -327,7 +329,16 @@ while :; do
                     wait "$pid" 2>/dev/null
                     rc=$?
                     PIDS[$idx]=0
-                    schedule_restart "$idx" "$rc"
+                    if [ "${REQUIRED[$idx]}" = "oneshot" ]; then
+                        DISABLED[$idx]=1
+                        if [ "$rc" -eq 0 ]; then
+                            log "one-shot child ${NAMES[$idx]} completed"
+                        else
+                            log "one-shot child ${NAMES[$idx]} failed rc=$rc (container stays up)"
+                        fi
+                    else
+                        schedule_restart "$idx" "$rc"
+                    fi
                 fi
                 if [ "${DISABLED[$idx]}" -eq 0 ] && [ "$SECONDS" -ge "${NEXT_AT[$idx]}" ]; then
                     start_child "$idx"

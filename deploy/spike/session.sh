@@ -17,7 +17,8 @@ export SHARED
 # container's PID namespace; start.sh removes it when the namespace is replaced.
 export SPOTIFY_PID_FILE="${SPOTIFY_PID_FILE:-/run/user/1000/spotify-agent.pid}"
 export LIFECYCLE_SOCKET="${LIFECYCLE_SOCKET:-$SHARED/lifecycle.sock}"
-export SPOTIFY_BIN="${SPOTIFY_BIN:-spotify}"
+export RUNTIME_DIR="${RUNTIME_DIR:-/var/lib/spotify-runtime}"
+export SPOTIFY_BIN="${SPOTIFY_BIN:-$RUNTIME_DIR/current/spotify-root/usr/share/spotify/spotify}"
 export SPOTIFY_IDLE_TIMEOUT="${SPOTIFY_IDLE_TIMEOUT:-30m}"
 export LOGIN_QR_SCRIPT="${LOGIN_QR_SCRIPT:-/opt/spike/login-qr.sh}"
 export BRIDGE_SOCKET="${BRIDGE_SOCKET:-$SHARED/bridge.sock}"
@@ -101,19 +102,28 @@ assert_token_file() {
 }
 
 inject_extension_token() {
-    local src=$1 dest=$2 token=$3 line
-    mkdir -p "$(dirname "$dest")" 2>/dev/null || true
+    local src=$1 dest=$2 token=$3 line dir tmp
+    dir=$(dirname "$dest")
+    [ -d "$dir" ] || return 1
+    tmp="$dir/.remote-bridge.js.tmp.$$"
+    rm -f "$tmp"
     if ! (
         umask 077
-        : > "$dest"
         while IFS= read -r line || [ -n "$line" ]; do
             printf '%s\n' "${line//__BRIDGE_TOKEN__/$token}"
-        done < "$src" > "$dest"
+        done < "$src" > "$tmp"
     ); then
-        rm -f "$dest"
+        rm -f "$tmp"
         return 1
     fi
-    chmod 0600 "$dest"
+    if ! chmod 0600 "$tmp"; then
+        rm -f "$tmp"
+        return 1
+    fi
+    if ! mv -f "$tmp" "$dest"; then
+        rm -f "$tmp"
+        return 1
+    fi
 }
 
 BRIDGE_TOKEN="$(gen_token)"
@@ -123,10 +133,16 @@ if [ -z "$BRIDGE_TOKEN" ] || [ -z "$BRIDGE_SOCKET_TOKEN" ]; then
     exit 1
 fi
 
-SPI_EXT=/usr/share/spotify/Apps/xpui/extensions/remote-bridge.js
+SPI_EXT="$RUNTIME_DIR/current/spotify-root/usr/share/spotify/Apps/xpui/extensions/remote-bridge.js"
 if [ -f /opt/spike/remote-bridge.template.js ]; then
-    if ! inject_extension_token /opt/spike/remote-bridge.template.js "$SPI_EXT" "$BRIDGE_TOKEN"; then
-        echo "[session] WARN: could not install the bridge extension; discovery will be unavailable" >&2
+    if [ -L "$RUNTIME_DIR/current" ] && [ -d "$(dirname "$SPI_EXT")" ]; then
+        if ! inject_extension_token /opt/spike/remote-bridge.template.js "$SPI_EXT" "$BRIDGE_TOKEN"; then
+            echo "[session] WARN: could not install the bridge extension; discovery will be unavailable" >&2
+        fi
+    else
+        # First install runs concurrently with the session. The installer injects
+        # this run's token from bridge-ext.token before it activates the release.
+        echo "[session] runtime is not installed yet; installer will inject the bridge token"
     fi
 else
     echo "[session] WARN: remote-bridge template missing; bridge auth will fail" >&2
@@ -178,6 +194,9 @@ plan_line pcm required "exec /opt/spike/pcm-sidecar.sh" "[ -S $SHARED/pcm ]"
 plan_line dbus-proxy required "exec /opt/spike/run-dbus-proxy.sh" "[ -S $SHARED/bus ]"
 plan_line spotify-agent required "exec /usr/local/bin/spotify-agent" "[ -S $SHARED/lifecycle.sock ]"
 plan_line spotify-bridge optional "exec /opt/spike/run-bridge.sh" "[ -S $SHARED/bridge.sock ]"
+# One-shot local installer: starts with the session (never blocks it), reuses
+# the dedicated runtime volume on restart, and updates install-status.
+plan_line runtime-install oneshot "exec /opt/spike/install-runtime.sh" ""
 
 echo "[session] bootstrap complete: plan=$PLAN pidfile=$SPOTIFY_PID_FILE"
 exec /opt/spike/supervise.sh --plan "$PLAN" --shutdown-timeout 30 --ready-timeout 45

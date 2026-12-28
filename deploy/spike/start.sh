@@ -10,6 +10,14 @@ export XDG_RUNTIME_DIR=/run/user/1000
 SHARED=/run/audiocontrol
 PID_FILE="${SPOTIFY_PID_FILE:-/run/user/1000/spotify-agent.pid}"
 
+# Publish the first-install state immediately; the installer started by the
+# supervisor advances it through spotify/spicetify/marketplace/configuring to
+# ready or failed.
+if [ -x /opt/spike/set-install-status.sh ]; then
+    /opt/spike/set-install-status.sh preparing 2>/dev/null ||
+        echo "[start] WARN: could not publish install status 'preparing'" >&2
+fi
+
 mkdir -p "$HOME/.config/spotify" "$HOME/.cache/spotify" "$HOME/.local/share/spotify" 2>/dev/null
 mkdir -p "$XDG_RUNTIME_DIR" 2>/dev/null
 chmod 0700 "$XDG_RUNTIME_DIR" 2>/dev/null

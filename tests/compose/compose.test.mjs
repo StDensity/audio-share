@@ -94,3 +94,87 @@ test("systemd units run the Compose stack directly", () => {
     assert.match(text, /ExecStop=\/usr\/bin\/docker compose -f compose\.yaml down/);
   }
 });
+
+test("runtime image stays clean and installs upstream packages at startup", () => {
+  const dockerfile = read("deploy/spicetify/Dockerfile");
+  assert.doesNotMatch(dockerfile, /https?:\/\//);
+  assert.doesNotMatch(dockerfile, /repository\.spotify\.com|github\.com\/spicetify/i);
+  assert.doesNotMatch(dockerfile, /spotify-client_|marketplace\.zip|spicetify-[0-9].*linux-amd64/i);
+  assert.doesNotMatch(dockerfile, /ARG\s+(SPOTIFY|SPICETIFY|MARKETPLACE)_[A-Z0-9_]+/);
+  assert.doesNotMatch(dockerfile, /curl\s+(-|https?:)|wget\s+/);
+  assert.doesNotMatch(dockerfile, /apt-get[^\n]*spotify|dpkg\s+-i/);
+  assert.match(dockerfile, /COPY deploy\/spike\/install-runtime\.sh \/opt\/spike\/install-runtime\.sh/);
+  assert.match(dockerfile, /COPY deploy\/spike\/set-install-status\.sh \/opt\/spike\/set-install-status\.sh/);
+  assert.match(dockerfile, /COPY deploy\/spike\/runtime-packages\.env \/opt\/spike\/runtime-packages\.env/);
+  assert.match(dockerfile, /COPY deploy\/spicetify\/remote-bridge\.js \/opt\/spike\/remote-bridge\.template\.js/);
+  assert.match(dockerfile, /USER spike/);
+  assert.match(dockerfile, /HEALTHCHECK/);
+  assert.doesNotMatch(dockerfile, /\/usr\/share\/spotify|\/opt\/spicetify/);
+});
+
+test("runtime installer pins, verifies, caches and rolls back releases", () => {
+  const pins = read("deploy/spike/runtime-packages.env");
+  for (const [name, version] of [
+    ["SPOTIFY", "1.3.4.258.gc60b10b0946a"],
+    ["SPICETIFY", "2.46.7"],
+    ["MARKETPLACE", "1.0.12"],
+  ]) {
+    assert.match(pins, new RegExp(`^${name}_VERSION=${version.replaceAll(".", "\\.")}$`, "m"));
+    assert.match(pins, new RegExp(`^${name}_URL=https://\\S+$`, "m"));
+    assert.match(pins, new RegExp(`^${name}_SHA256=[0-9a-f]{64}$`, "m"));
+  }
+  const installer = read("deploy/spike/install-runtime.sh");
+  assert.match(installer, /sha256sum/);
+  assert.match(installer, /dpkg-deb -x/);
+  assert.match(installer, /unzip -q/);
+  assert.match(installer, /backup apply --no-restart/);
+  assert.match(installer, /release_valid\(\)/);
+  assert.match(installer, /flock -n/);
+  assert.match(installer, /mv -Tf "\$CURRENT_TMP" "\$CURRENT"/);
+  assert.match(installer, /staging/);
+  assert.match(installer, /\.complete/);
+  assert.match(installer, /set_status failed/);
+  assert.doesNotMatch(installer, /\b(sudo|apt-get|apt)\b|chown root/);
+  assert.doesNotMatch(installer, /echo[^\n]*(BRIDGE_TOKEN|\$token)/i);
+});
+
+test("installation progress uses only the documented shared-volume enum", () => {
+  const helper = read("deploy/spike/set-install-status.sh");
+  const enumMatch = /case "\$status" in\s+([a-z|]+)\)/.exec(helper);
+  assert.ok(enumMatch, "status enum case statement is missing");
+  const statuses = enumMatch[1].split("|").sort();
+  assert.deepEqual(statuses, [
+    "configuring",
+    "failed",
+    "marketplace",
+    "preparing",
+    "ready",
+    "spicetify",
+    "spotify",
+  ]);
+  assert.match(helper, /chmod 0640/);
+  assert.match(helper, /mv -f "\$tmp" "\$SHARED\/install-status"/);
+  assert.match(read("deploy/spike/start.sh"), /set-install-status\.sh preparing/);
+  const installer = read("deploy/spike/install-runtime.sh");
+  for (const status of statuses) {
+    assert.match(installer, new RegExp(`set_status ${status}\\b`), status);
+  }
+  assert.match(read("deploy/spike/session.sh"), /^plan_line runtime-install oneshot /m);
+  assert.match(read("deploy/spike/supervise.sh"), /required\|optional\|oneshot/);
+});
+
+test("dedicated runtime volume is mounted only by the Spotify runtime", () => {
+  for (const file of ["compose.yaml", "compose.dev.yaml"]) {
+    const compose = read(file);
+    const mounts = compose.match(/spotify-runtime:\/var\/lib\/spotify-runtime/g) ?? [];
+    assert.equal(mounts.length, 1, `${file} runtime mount count`);
+    assert.match(compose, /^  spotify-runtime:$/m);
+    const control = compose.slice(compose.indexOf("  control:"), compose.indexOf("\nvolumes:"));
+    assert.doesNotMatch(control, /spotify-runtime|\/var\/lib\/spotify-runtime/);
+    assert.doesNotMatch(compose, /docker\.sock/);
+  }
+  assert.match(read("compose.yaml"), /^  spotify-runtime:\n    name: spotify-runtime$/m);
+  const session = read("deploy/spike/session.sh");
+  assert.match(session, /SPOTIFY_BIN="\$\{SPOTIFY_BIN:-\$RUNTIME_DIR\/current\/spotify-root\/usr\/share\/spotify\/spotify\}"/);
+  assert.match(session, /SPI_EXT="\$RUNTIME_DIR\/current\/spotify-root\/usr\/share\/spotify\/Apps\/xpui\/extensions\/remote-bridge\.js"/);
+});
