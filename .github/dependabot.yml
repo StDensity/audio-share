@@ -41,6 +41,10 @@ updates:
     directory: /website
     schedule:
       interval: monthly
+    # @astrojs/check 0.9.12 supports TypeScript 5 and 6. Revisit when upgraded.
+    ignore:
+      - dependency-name: typescript
+        versions: ["7.x"]
     groups:
       website:
         applies-to: version-updates
