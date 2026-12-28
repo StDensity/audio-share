@@ -83,12 +83,8 @@ PLAN
 pcm|required|exec /opt/spike/pcm-sidecar.sh|[ -S "${SHARED:-/run/audiocontrol}/pcm" ]
 dbus-proxy|required|exec /opt/spike/run-dbus-proxy.sh|[ -S "${SHARED:-/run/audiocontrol}/bus" ]
 spotify-agent|required|exec /usr/local/bin/spotify-agent|[ -S "${SHARED:-/run/audiocontrol}/lifecycle.sock" ]
-PLAN
-    if [ "${ENABLE_BRIDGE:-1}" = "1" ] && [ -x /usr/local/bin/spotify-bridge ] && [ -r /opt/spike/run-bridge.sh ]; then
-        cat <<'PLAN'
 spotify-bridge|optional|exec /opt/spike/run-bridge.sh|[ -S "${SHARED:-/run/audiocontrol}/bridge.sock" ]
 PLAN
-    fi
 }
 
 NAMES=()

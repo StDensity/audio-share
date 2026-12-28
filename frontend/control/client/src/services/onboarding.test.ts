@@ -60,7 +60,7 @@ function step(overrides: Partial<OnboardingInput>, id: string) {
 }
 
 describe("onboarding readiness signals", () => {
-  test("does not fake Spotify sign-in in MPRIS-only mode", () => {
+  test("does not fake Spotify sign-in when the bridge is unavailable", () => {
     expect(step({}, "spotify")).toMatchObject({
       state: "ready",
       status: "Spotify player ready",

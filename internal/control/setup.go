@@ -35,19 +35,17 @@ type setupState struct {
 }
 
 type setupManager struct {
-	mu                sync.Mutex
-	path              string
-	managed           bool
-	discoveryDisabled bool
-	state             setupState
-	code              string
+	mu      sync.Mutex
+	path    string
+	managed bool
+	state   setupState
+	code    string
 }
 
 func newSetupManager(cfg *Config) (*setupManager, error) {
 	m := &setupManager{
-		path:              strings.TrimSpace(cfg.SetupFile),
-		managed:           cfg.ManagedSetup,
-		discoveryDisabled: cfg.discoveryDisabled,
+		path:    strings.TrimSpace(cfg.SetupFile),
+		managed: cfg.ManagedSetup,
 	}
 	if m.managed && m.path == "" && strings.TrimSpace(cfg.StateFile) != "" {
 		m.path = filepath.Join(filepath.Dir(cfg.StateFile), "setup.json")
@@ -89,7 +87,10 @@ func (m *setupManager) loadLocked() error {
 	if state.Version != setupStateVersion {
 		return fmt.Errorf("setup state %q has unsupported version %d", m.path, state.Version)
 	}
-	m.state = state
+	// A previous claim without acknowledgement must complete setup once.
+	if state.DiscoveryApproved {
+		m.state = state
+	}
 	return nil
 }
 
@@ -100,15 +101,6 @@ func (m *setupManager) pending() bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return m.state.ClaimedAt.IsZero()
-}
-
-func (m *setupManager) discoveryApproved() bool {
-	if m == nil || !m.managed {
-		return false
-	}
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	return !m.discoveryDisabled && !m.state.ClaimedAt.IsZero() && m.state.DiscoveryApproved
 }
 
 func (m *setupManager) codeHint() string {
@@ -136,7 +128,7 @@ func (m *setupManager) claim(code string) (bool, bool, error) {
 	next := setupState{
 		Version:           setupStateVersion,
 		ClaimedAt:         time.Now().UTC(),
-		DiscoveryApproved: !m.discoveryDisabled,
+		DiscoveryApproved: true,
 	}
 	if err := m.persistLocked(next); err != nil {
 		return false, false, err
@@ -355,23 +347,21 @@ func readSharedTokenFile(path string) (string, error) {
 	return value, nil
 }
 
-// gatedBridge makes discovery unavailable until the setup acknowledgement or
-// explicit legacy configuration enables it. It keeps the safe MPRIS fallback
-// active while the bridge is unclaimed or disabled.
+// gatedBridge keeps playback available while setup awaits acknowledgement.
 type gatedBridge struct {
-	inner    bridgeAPI
-	approved func() bool
+	inner bridgeAPI
+	setup *setupManager
 }
 
 func (g *gatedBridge) call(ctx context.Context, op string, params any, out any) error {
-	if g == nil || !g.approved() {
+	if g.setup.pending() {
 		return errBridgeUnavailable
 	}
 	return g.inner.call(ctx, op, params, out)
 }
 
 func (g *gatedBridge) status(ctx context.Context) (bridgeStatus, error) {
-	if g == nil || !g.approved() {
+	if g.setup.pending() {
 		return bridgeStatus{}, errBridgeUnavailable
 	}
 	return g.inner.status(ctx)

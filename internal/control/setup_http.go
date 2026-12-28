@@ -30,10 +30,7 @@ func (s *Server) handleSetupPage(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
-	if err := s.setupPage.Execute(w, struct {
-		Error             string
-		DiscoveryDisabled bool
-	}{msg, s.cfg.discoveryDisabled}); err != nil {
+	if err := s.setupPage.Execute(w, msg); err != nil {
 		s.log.Error("render setup page", "error", err)
 	}
 }
@@ -61,7 +58,7 @@ func (s *Server) handleSetupComplete(w http.ResponseWriter, r *http.Request) {
 	}
 	ack := strings.ToLower(strings.TrimSpace(r.PostFormValue("acknowledge")))
 	acknowledged := ack == "on" || ack == "true" || ack == "1" || ack == "yes"
-	if !s.cfg.discoveryDisabled && !acknowledged {
+	if !acknowledged {
 		http.Redirect(w, r, "/setup?error=ack", http.StatusSeeOther)
 		return
 	}
@@ -82,7 +79,6 @@ func (s *Server) handleSetupComplete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.loginLimit.reset(ip)
-	s.discoveryApproved.Store(s.setup.discoveryApproved())
 	label := strings.TrimSpace(r.PostFormValue("device"))
 	if label == "" {
 		label = "Browser session"
@@ -94,6 +90,6 @@ func (s *Server) handleSetupComplete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.auth.setCookies(w, session, csrf, expires)
-	s.log.Info("first-run setup claimed", "remote", ip, "discoveryApproved", s.discoveryApproved.Load())
+	s.log.Info("first-run setup claimed", "remote", ip)
 	http.Redirect(w, r, "/", http.StatusSeeOther)
 }

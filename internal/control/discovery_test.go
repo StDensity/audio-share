@@ -924,7 +924,7 @@ func TestDiscoveryPlayURI(t *testing.T) {
 	})
 }
 
-// MPRIS-only mode has no bridge interface. Mutations must degrade to 503
+// When no bridge is available, playback still uses MPRIS. Mutations must degrade to 503
 // instead of calling through a nil interface (which would panic).
 func TestDiscoveryWithoutBridge(t *testing.T) {
 	srv, _, _ := newTestServerWith(t, func(cfg *Config) {

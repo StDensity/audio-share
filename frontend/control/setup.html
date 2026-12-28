@@ -23,22 +23,17 @@
       <p class="eyebrow">First-run setup</p>
       <h2>Claim this server</h2>
       <p class="hint">Open this page on the computer running Docker. Enter the one-time setup code shown in the control container logs (<code>docker compose logs control</code>). The code is removed after setup is claimed.</p>
-      {{if .Error}}<p class="message error" role="alert">{{.Error}}</p>{{end}}
+      {{if .}}<p class="message error" role="alert">{{.}}</p>{{end}}
       <form method="post" action="/api/setup" class="login-form">
         <label for="code">Setup code</label>
         <input id="code" name="code" type="text" autocomplete="one-time-code" autocapitalize="off" spellcheck="false" placeholder="xxxx-xxxx-xxxx-xxxx" required autofocus>
-        {{if .DiscoveryDisabled}}
-        <button class="primary" type="submit">Claim server</button>
-        {{else}}
         <label class="setup-ack" for="acknowledge">
           <input id="acknowledge" name="acknowledge" type="checkbox" value="on" required>
           <span>I understand that Spotify search, library and queue features use a Spicetify extension that relies on Spotify&rsquo;s internal client interfaces and may stop working after Spotify updates.</span>
         </label>
         <button class="primary" type="submit">Enable discovery and continue</button>
-        {{end}}
       </form>
-      {{if .DiscoveryDisabled}}<p class="hint">Discovery is disabled in the server configuration.</p>{{else}}
-      <p class="hint">Basic playback remains available if discovery is unavailable later.</p>{{end}}
+      <p class="hint">Basic playback remains available if discovery is unavailable later.</p>
     </section>
   </main>
 </body>

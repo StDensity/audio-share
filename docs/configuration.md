@@ -2,6 +2,8 @@
 
 Docker Compose generates the tokens on first start. To customize the service, put your settings in `.env` next to `compose.yaml` and run `docker compose up -d` again. See the [example environment file](../.env.example).
 
+Compose starts the Spicetify bridge automatically. Confirm the notice once during setup to use Spotify search, library and queue features. If the bridge goes offline, basic playback controls still work.
+
 ## Private HTTPS
 
 After local setup, tell Remote Audio which private URL to accept. For example, if you open `https://my-server.example.ts.net` on your phone, add these lines to `.env` and run `docker compose up -d` again.
@@ -22,8 +24,6 @@ Replace the example hostname with yours. Include a non-default port in both valu
 | `CONTROL_TOKEN` | Optional legacy override. Leave blank on a fresh Docker install so a private token is generated and persisted in the `audiocontrol-state` volume (`docker compose exec control cat /var/lib/audiocontrol/control-token`). |
 | `LIFECYCLE_TOKEN` | Optional legacy override. Leave blank on a fresh Docker install so the shared lifecycle token is generated on first start. |
 | `CONTROL_COOKIE_SECURE` | Empty derives from the origin: Secure for HTTPS and plain for an explicit loopback HTTP origin. |
-| `DISCOVERY_APPROVED` / `ENABLE_BRIDGE` | Fresh Docker installs leave `DISCOVERY_APPROVED` unset and enable the bridge plumbing after the one-time browser setup acknowledgement. Legacy `false` / `0` keeps the safe MPRIS fallback and is never silently upgraded. |
-| `BRIDGE_SOCKET` / `BRIDGE_TOKEN_FILE` | Defaults to the shared bridge socket/token for fresh installs. Legacy MPRIS-only `.env` blank values are preserved. |
 | `CONTROL_STATE_FILE` | Absolute path for persistent session/pairing metadata. Compose sets `/var/lib/audiocontrol/sessions.json` in the private `audiocontrol-state` volume. If unset, sessions and pairing revocations are in memory only and reset on restart. |
 | `CONTROL_PAIR_TTL` | Optional pairing-code lifetime (default `2m`, range `30s`-`10m`). |
 | `CONTROL_PAIRED_TTL` | Optional paired-device session lifetime (default `720h`, 30 days; range `1h`-`8760h`). |

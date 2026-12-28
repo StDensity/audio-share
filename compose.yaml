@@ -97,11 +97,6 @@ services:
       shared-init:
         condition: service_completed_successfully
     environment:
-      # One fully featured Spotify mode for fresh installs: MPRIS transport is
-      # always available and the Spicetify bridge runs behind the control
-      # service's explicit first-run acknowledgement. Legacy .env files with
-      # ENABLE_BRIDGE=0 keep the bridge disabled.
-      ENABLE_BRIDGE: ${ENABLE_BRIDGE-1}
       LIFECYCLE_TOKEN: ${LIFECYCLE_TOKEN:-}
       LIFECYCLE_TOKEN_FILE: /run/audiocontrol/lifecycle.token
       SPOTIFY_IDLE_TIMEOUT: ${SPOTIFY_IDLE_TIMEOUT:-30m}
@@ -195,14 +190,9 @@ services:
       LIFECYCLE_SOCKET: /run/audiocontrol/lifecycle.sock
       LIFECYCLE_TOKEN: ${LIFECYCLE_TOKEN:-}
       LIFECYCLE_TOKEN_FILE: /run/audiocontrol/lifecycle.token
-      # Bridge plumbing is on for fresh installs and gated by the explicit
-      # browser setup acknowledgement (or legacy DISCOVERY_APPROVED=true).
-      # Legacy MPRIS-only .env values (ENABLE_BRIDGE=0, blank paths) preserve
-      # the safe MPRIS fallback without silently enabling discovery.
-      ENABLE_BRIDGE: ${ENABLE_BRIDGE-1}
-      BRIDGE_SOCKET: ${BRIDGE_SOCKET-/run/audiocontrol/bridge.sock}
-      BRIDGE_TOKEN_FILE: ${BRIDGE_TOKEN_FILE-/run/audiocontrol/bridge.token}
-      DISCOVERY_APPROVED: ${DISCOVERY_APPROVED-}
+      # The control service uses the bridge after first-run acknowledgement.
+      BRIDGE_SOCKET: /run/audiocontrol/bridge.sock
+      BRIDGE_TOKEN_FILE: /run/audiocontrol/bridge.token
       CONTROL_MUTATION_RATE: ${CONTROL_MUTATION_RATE:-120}
       CONTROL_LOGIN_RATE: ${CONTROL_LOGIN_RATE:-5}
       CONTROL_DISCOVERY_RATE: ${CONTROL_DISCOVERY_RATE:-120}

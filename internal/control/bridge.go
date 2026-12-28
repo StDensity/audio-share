@@ -15,7 +15,7 @@ import (
 )
 
 // errBridgeUnavailable means the Spicetify bridge or its per-run token is not
-// available. The UI degrades to MPRIS-only playback in that case.
+// available. The UI falls back to basic playback over MPRIS in that case.
 var errBridgeUnavailable = errors.New("discovery bridge unavailable")
 
 type bridgeHTTPError struct {

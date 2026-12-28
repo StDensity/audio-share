@@ -76,7 +76,6 @@ type Server struct {
 	desktopPage       []byte
 	setupPage         *template.Template
 	setup             *setupManager
-	discoveryApproved atomic.Bool
 
 	// One audio listener at a time plus an event-driven state fan-out.
 	listeners *Manager
@@ -175,11 +174,6 @@ func New(d Deps) (*Server, error) {
 			}
 		}
 	}
-	initialDiscovery := d.Config.DiscoveryApproved || d.Config.Env != config.EnvProduction
-	if setup.managed {
-		initialDiscovery = setup.discoveryApproved() || d.Config.DiscoveryApproved
-	}
-
 	s := &Server{
 		cfg:               d.Config,
 		auth:              auth,
@@ -207,9 +201,8 @@ func New(d Deps) (*Server, error) {
 			fileServer.ServeHTTP(w, r)
 		}),
 	}
-	s.discoveryApproved.Store(initialDiscovery && !d.Config.discoveryDisabled)
-	if bridge != nil {
-		bridge = &gatedBridge{inner: bridge, approved: s.discoveryApproved.Load}
+	if bridge != nil && setup.managed {
+		bridge = &gatedBridge{inner: bridge, setup: setup}
 	}
 	s.bridge = bridge
 	s.session = newSessionResolver(bridge)

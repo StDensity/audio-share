@@ -441,7 +441,7 @@ func TestLoadConfigSocketSource(t *testing.T) {
 	}
 }
 
-func TestLoadConfigDiscoveryApproval(t *testing.T) {
+func TestProductionBridgeConfig(t *testing.T) {
 	production := map[string]string{
 		"APP_ENV":               "production",
 		"CONTROL_TOKEN":         "0123456789abcdef0123456789abcdef",
@@ -452,35 +452,13 @@ func TestLoadConfigDiscoveryApproval(t *testing.T) {
 		"BRIDGE_TOKEN_FILE":     "/run/audiocontrol/bridge.token",
 	}
 
-	// In production, bridge paths without DISCOVERY_APPROVED remain gated off
-	// at runtime until the first-run setup acknowledgement (or legacy explicit
-	// approval) enables discovery.
+	production["CONTROL_SETUP_FILE"] = "/var/lib/audiocontrol/setup.json"
 	cfg, err := LoadConfig(env(production))
 	if err != nil {
-		t.Fatalf("production discovery pending setup: %v", err)
+		t.Fatal(err)
 	}
-	if cfg.DiscoveryApproved || !cfg.BridgeEnabled || cfg.BridgeSocket == "" {
-		t.Fatalf("pending discovery config = %+v", cfg)
-	}
-
-	// An explicit legacy false stays disabled at runtime (no silent upgrade).
-	// Legacy MPRIS-only production mode (ENABLE_BRIDGE=0) ignores defaulted
-	// bridge paths and needs no discovery approval.
-	production["ENABLE_BRIDGE"] = "0"
-	production["DISCOVERY_APPROVED"] = "false"
-	cfg, err = LoadConfig(env(production))
-	if err != nil {
-		t.Fatalf("MPRIS-only production mode: %v", err)
-	}
-	if cfg.BridgeSocket != "" || cfg.BridgeTokenFile != "" || cfg.BridgeEnabled {
-		t.Fatalf("MPRIS-only config = %+v", cfg)
-	}
-	delete(production, "ENABLE_BRIDGE")
-	delete(production, "DISCOVERY_APPROVED")
-	delete(production, "BRIDGE_SOCKET")
-	delete(production, "BRIDGE_TOKEN_FILE")
-	if _, err := LoadConfig(env(production)); err != nil {
-		t.Fatalf("MPRIS-only production mode: %v", err)
+	if !cfg.ManagedSetup || cfg.BridgeSocket != production["BRIDGE_SOCKET"] || cfg.BridgeTokenFile != production["BRIDGE_TOKEN_FILE"] {
+		t.Fatal("expected managed setup and configured bridge even with an explicit token")
 	}
 
 	// The expected UID is the player's, never the control's own uid.

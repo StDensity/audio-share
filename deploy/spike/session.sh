@@ -20,7 +20,6 @@ export LIFECYCLE_SOCKET="${LIFECYCLE_SOCKET:-$SHARED/lifecycle.sock}"
 export SPOTIFY_BIN="${SPOTIFY_BIN:-spotify}"
 export SPOTIFY_IDLE_TIMEOUT="${SPOTIFY_IDLE_TIMEOUT:-30m}"
 export LOGIN_QR_SCRIPT="${LOGIN_QR_SCRIPT:-/opt/spike/login-qr.sh}"
-export ENABLE_BRIDGE="${ENABLE_BRIDGE:-1}"
 export BRIDGE_SOCKET="${BRIDGE_SOCKET:-$SHARED/bridge.sock}"
 export BRIDGE_HTTP_ADDR="${BRIDGE_HTTP_ADDR:-127.0.0.1:8765}"
 
@@ -117,38 +116,34 @@ inject_extension_token() {
     chmod 0600 "$dest"
 }
 
-HAVE_BRIDGE=0
-if [ "$ENABLE_BRIDGE" = "1" ] && [ -x /usr/local/bin/spotify-bridge ]; then
-    HAVE_BRIDGE=1
-    BRIDGE_TOKEN="$(gen_token)"
-    BRIDGE_SOCKET_TOKEN="$(gen_token)"
-    if [ -z "$BRIDGE_TOKEN" ] || [ -z "$BRIDGE_SOCKET_TOKEN" ]; then
-        echo "[session] FATAL: could not generate bridge tokens" >&2
-        exit 1
-    fi
+BRIDGE_TOKEN="$(gen_token)"
+BRIDGE_SOCKET_TOKEN="$(gen_token)"
+if [ -z "$BRIDGE_TOKEN" ] || [ -z "$BRIDGE_SOCKET_TOKEN" ]; then
+    echo "[session] FATAL: could not generate bridge tokens" >&2
+    exit 1
+fi
 
-    SPI_EXT=/usr/share/spotify/Apps/xpui/extensions/remote-bridge.js
-    if [ -f /opt/spike/remote-bridge.template.js ]; then
-        if ! inject_extension_token /opt/spike/remote-bridge.template.js "$SPI_EXT" "$BRIDGE_TOKEN"; then
-            echo "[session] WARN: could not install the bridge extension; discovery will be unavailable" >&2
-        fi
-    else
-        echo "[session] WARN: remote-bridge template missing; bridge auth will fail" >&2
+SPI_EXT=/usr/share/spotify/Apps/xpui/extensions/remote-bridge.js
+if [ -f /opt/spike/remote-bridge.template.js ]; then
+    if ! inject_extension_token /opt/spike/remote-bridge.template.js "$SPI_EXT" "$BRIDGE_TOKEN"; then
+        echo "[session] WARN: could not install the bridge extension; discovery will be unavailable" >&2
     fi
+else
+    echo "[session] WARN: remote-bridge template missing; bridge auth will fail" >&2
+fi
 
-    if ! write_token_file "$SHARED/bridge-ext.token" 0600 "$BRIDGE_TOKEN"; then
-        echo "[session] FATAL: could not write $SHARED/bridge-ext.token" >&2
-        exit 1
-    fi
-    if ! write_token_file "$SHARED/bridge.token" 0640 "$BRIDGE_SOCKET_TOKEN"; then
-        echo "[session] FATAL: could not write $SHARED/bridge.token" >&2
-        exit 1
-    fi
-    if ! assert_token_file "$SHARED/bridge-ext.token" 600 ||
-       ! assert_token_file "$SHARED/bridge.token" 640; then
-        echo "[session] FATAL: bridge token ownership/mode check failed" >&2
-        exit 1
-    fi
+if ! write_token_file "$SHARED/bridge-ext.token" 0600 "$BRIDGE_TOKEN"; then
+    echo "[session] FATAL: could not write $SHARED/bridge-ext.token" >&2
+    exit 1
+fi
+if ! write_token_file "$SHARED/bridge.token" 0640 "$BRIDGE_SOCKET_TOKEN"; then
+    echo "[session] FATAL: could not write $SHARED/bridge.token" >&2
+    exit 1
+fi
+if ! assert_token_file "$SHARED/bridge-ext.token" 600 ||
+   ! assert_token_file "$SHARED/bridge.token" 640; then
+    echo "[session] FATAL: bridge token ownership/mode check failed" >&2
+    exit 1
 fi
 
 # Never let operator-supplied or generated bridge tokens reach the supervisor,
@@ -182,9 +177,7 @@ plan_line pcm required "exec /opt/spike/pcm-sidecar.sh" "[ -S $SHARED/pcm ]"
 # the container.
 plan_line dbus-proxy required "exec /opt/spike/run-dbus-proxy.sh" "[ -S $SHARED/bus ]"
 plan_line spotify-agent required "exec /usr/local/bin/spotify-agent" "[ -S $SHARED/lifecycle.sock ]"
-if [ "$HAVE_BRIDGE" -eq 1 ]; then
-    plan_line spotify-bridge optional "exec /opt/spike/run-bridge.sh" "[ -S $SHARED/bridge.sock ]"
-fi
+plan_line spotify-bridge optional "exec /opt/spike/run-bridge.sh" "[ -S $SHARED/bridge.sock ]"
 
-echo "[session] bootstrap complete: plan=$PLAN bridge=$HAVE_BRIDGE pidfile=$SPOTIFY_PID_FILE"
+echo "[session] bootstrap complete: plan=$PLAN pidfile=$SPOTIFY_PID_FILE"
 exec /opt/spike/supervise.sh --plan "$PLAN" --shutdown-timeout 30 --ready-timeout 45

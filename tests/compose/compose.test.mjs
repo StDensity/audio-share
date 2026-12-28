@@ -19,6 +19,16 @@ test("tracked Compose files are limited to production and development stacks", (
   }
 });
 
+test("both stacks connect to the supervised Spotify bridge", () => {
+  for (const file of ["compose.yaml", "compose.dev.yaml"]) {
+    const stack = read(file);
+    assert.ok(stack.includes("BRIDGE_SOCKET: /run/audiocontrol/bridge.sock"));
+    assert.ok(stack.includes("BRIDGE_TOKEN_FILE: /run/audiocontrol/bridge.token"));
+  }
+  assert.match(read("deploy/spike/session.sh"), /^plan_line spotify-bridge optional /m);
+  assert.match(read("deploy/spike/supervise.sh"), /^spotify-bridge[|]optional[|]/m);
+});
+
 test("compose.yaml builds local prod images with loopback-only control", () => {
   const compose = read("compose.yaml");
   assert.match(compose, /^name: audio-share$/m);
@@ -33,9 +43,6 @@ test("compose.yaml builds local prod images with loopback-only control", () => {
   assert.match(compose, /spotify-spike-config:\/home\/spike\/\.config\/spotify/);
   assert.match(compose, /stop_grace_period: 45s/);
   assert.doesNotMatch(compose, /network_mode:\s*["']?host/);
-  assert.match(compose, /ENABLE_BRIDGE: \$\{ENABLE_BRIDGE-1\}/);
-  assert.match(compose, /BRIDGE_SOCKET: \$\{BRIDGE_SOCKET-\/run\/audiocontrol\/bridge\.sock\}/);
-  assert.match(compose, /DISCOVERY_APPROVED: \$\{DISCOVERY_APPROVED-\}/);
   assert.match(compose, /WEBRTC_ENABLED: \$\{WEBRTC_ENABLED:-auto\}/);
   assert.match(compose, /WEBRTC_HOST_IP: \$\{WEBRTC_HOST_IP:-\}/);
   assert.match(compose, /host_ip: "\$\{WEBRTC_HOST_IP:-127\.0\.0\.1\}"/);

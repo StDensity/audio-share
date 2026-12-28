@@ -70,7 +70,7 @@ func TestSetupClaimPersistsDiscoveryAndIsOneTime(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !mgr.pending() || mgr.discoveryApproved() {
+	if !mgr.pending() {
 		t.Fatal("fresh managed setup should be pending and discovery disabled")
 	}
 	code := mgr.codeHint()
@@ -87,7 +87,7 @@ func TestSetupClaimPersistsDiscoveryAndIsOneTime(t *testing.T) {
 	if err != nil || !claimed || already {
 		t.Fatalf("valid code claimed=%v already=%v err=%v", claimed, already, err)
 	}
-	if mgr.pending() || !mgr.discoveryApproved() {
+	if mgr.pending() {
 		t.Fatal("claim should complete setup and approve discovery")
 	}
 	if claimed, already, err := mgr.claim(code); err != nil || claimed || !already {
@@ -97,7 +97,7 @@ func TestSetupClaimPersistsDiscoveryAndIsOneTime(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if restarted.pending() || !restarted.discoveryApproved() || restarted.codeHint() != "" {
+	if restarted.pending() || restarted.codeHint() != "" {
 		t.Fatal("persisted setup should remain claimed after restart")
 	}
 	info, err := os.Stat(cfg.SetupFile)
@@ -137,9 +137,6 @@ func TestManagedSetupGateAndHTTPClaim(t *testing.T) {
 	t.Cleanup(api.Close)
 	if !api.setup.pending() {
 		t.Fatal("managed server should require setup")
-	}
-	if api.discoveryApproved.Load() {
-		t.Fatal("discovery must remain gated before claim")
 	}
 	if _, err := api.bridge.status(t.Context()); err != errBridgeUnavailable {
 		t.Fatalf("unclaimed bridge status: %v", err)
@@ -189,14 +186,14 @@ func TestManagedSetupGateAndHTTPClaim(t *testing.T) {
 	}
 	// Missing acknowledgement must not claim setup.
 	_ = postSetup(url.Values{"code": {code}})
-	if !api.setup.pending() || api.discoveryApproved.Load() {
+	if !api.setup.pending() {
 		t.Fatal("setup must remain pending without acknowledgement")
 	}
 	resp = postSetup(url.Values{"code": {code}, "acknowledge": {"on"}})
 	if resp.Request.URL.Path != "/" {
 		t.Fatalf("successful claim should redirect to /, got %s", resp.Request.URL.Path)
 	}
-	if api.setup.pending() || !api.discoveryApproved.Load() {
+	if api.setup.pending() {
 		t.Fatal("claim should enable discovery")
 	}
 	var home apiDiscoveryHome
@@ -209,12 +206,12 @@ func TestManagedSetupGateAndHTTPClaim(t *testing.T) {
 	if resp.Request.URL.Path != "/" && resp.Request.URL.Path != "/login" && resp.Request.URL.Path != "/setup" {
 		t.Fatalf("post-claim setup POST should not re-claim, ended at %s", resp.Request.URL.Path)
 	}
-	if !api.setup.discoveryApproved() || api.setup.codeHint() != "" {
+	if api.setup.pending() || api.setup.codeHint() != "" {
 		t.Fatal("claimed setup must stay complete with no reusable code")
 	}
 }
 
-func TestManagedSetupExplicitOptOut(t *testing.T) {
+func TestManagedSetupLocalhostAndRestart(t *testing.T) {
 	dir := t.TempDir()
 	v := validEnv()
 	delete(v, "CONTROL_TOKEN")
@@ -225,7 +222,6 @@ func TestManagedSetupExplicitOptOut(t *testing.T) {
 	v["CONTROL_ALLOWED_HOSTS"] = "127.0.0.1:18090,localhost:18090"
 	v["CONTROL_ORIGIN"] = "http://127.0.0.1:18090"
 	v["CONTROL_COOKIE_SECURE"] = "false"
-	v["DISCOVERY_APPROVED"] = "false"
 	start := func() *Server {
 		cfg, err := LoadConfig(env(v))
 		if err != nil {
@@ -238,15 +234,21 @@ func TestManagedSetupExplicitOptOut(t *testing.T) {
 		t.Cleanup(api.Close)
 		return api
 	}
+	if err := os.WriteFile(filepath.Join(dir, "setup.json"), []byte("{\"version\":1,\"claimedAt\":\"2026-01-01T00:00:00Z\"}"), 0600); err != nil {
+		t.Fatal(err)
+	}
 	api := start()
+	if !api.setup.pending() {
+		t.Fatal("prior claim without an acknowledgement must complete setup")
+	}
 	const origin = "http://localhost:18090"
 	page := httptest.NewRecorder()
 	api.Handler().ServeHTTP(page, httptest.NewRequest("GET", origin+"/setup", nil))
-	if !strings.Contains(page.Body.String(), "Claim server") || strings.Contains(page.Body.String(), "acknowledge") {
-		t.Fatal("opt-out should not request discovery approval")
+	if !strings.Contains(page.Body.String(), "acknowledge") {
+		t.Fatal("setup should request acknowledgement")
 	}
 	for _, source := range []string{"http://localhost:18091", "https://localhost:18090", "http://other.example", origin} {
-		req := httptest.NewRequest("POST", origin+"/api/setup", strings.NewReader("code="+api.setup.codeHint()))
+		req := httptest.NewRequest("POST", origin+"/api/setup", strings.NewReader("acknowledge=on&code="+api.setup.codeHint()))
 		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 		req.Header.Set("Origin", source)
 		w := httptest.NewRecorder()
@@ -258,11 +260,11 @@ func TestManagedSetupExplicitOptOut(t *testing.T) {
 			t.Fatalf("localhost setup returned %d: %s", w.Code, w.Body.String())
 		}
 	}
-	if api.setup.pending() || api.discoveryApproved.Load() {
-		t.Fatal("expected claimed setup with discovery off")
+	if api.setup.pending() {
+		t.Fatal("expected claimed setup")
 	}
 	restarted := start()
-	if restarted.setup.pending() || restarted.discoveryApproved.Load() {
-		t.Fatal("opt-out lost after restart")
+	if restarted.setup.pending() {
+		t.Fatal("acknowledgement lost after restart")
 	}
 }

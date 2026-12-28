@@ -125,7 +125,7 @@ The Android build requires JDK 17 and Android SDK Platform 35. GitHub Actions ru
 
 - Never commit `.env` files, generated runtime overlays, tokens, signing keys, account profiles, backups, or private deployment records.
 - The development Compose stack is for localhost: it uses development tokens, loopback HTTP and secure cookies disabled. For a hardened Docker install use `compose.yaml`; the first browser setup requires the one-time code printed in the local control logs, and the setup claim is one-time and same-origin/host checked.
-- The Spotify setup is a self-hosting option that runs Spotify Desktop and Remote Audio together. New installs use one fully featured mode after an explicit acknowledgement; existing MPRIS-only installations are preserved. WebRTC uses a private UDP path. HTTP playback works without it.
+- Spotify Desktop and Remote Audio run together. Confirm the Spicetify notice once during setup to use search, your library and the queue. Basic playback still works if the bridge disconnects. WebRTC uses a private UDP path. HTTP playback works without it.
 - This project is independent of Spotify and Spicetify. It does not include their application binaries. Do not publish images or backups containing third-party materials or your signed-in Spotify profile.
 - Do not publish container images, profile data, or other proprietary Spotify/Spicetify artifacts.
 

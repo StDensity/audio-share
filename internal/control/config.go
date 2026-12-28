@@ -27,42 +27,36 @@ const SourceSocket = "socket"
 // Config is the control service configuration: the control token, cookies,
 // provider, bridge and WebRTC transport are private to this service.
 type Config struct {
-	Env               string
-	LogLevel          string
-	HTTPAddr          string
-	Token             string
-	SessionTTL        time.Duration
-	SecureCookies     bool
-	AllowedOrigin     string
-	AllowedHosts      []string
-	Provider          string
-	MPRISName         string
-	ExpectedUID       uint32
-	HasExpectedUID    bool
-	RequireUID        bool
-	FFmpegPath        string
-	ShutdownTimeout   time.Duration
-	MaxClients        int
-	WriteTimeout      time.Duration
-	MutationLimit     int
-	LoginLimit        int
-	DiscoveryLimit    int
-	StaleAfter        time.Duration
-	SocketPath        string
-	LifecycleSocket   string
-	LifecycleToken    string
-	BridgeSocket      string
-	BridgeTokenFile   string
-	BridgeTimeout     time.Duration
-	DiscoveryApproved bool
-	discoveryDisabled bool // Explicit opt-out takes precedence over saved setup.
-	// BridgeEnabled is false only when ENABLE_BRIDGE=0/false (legacy
-	// MPRIS-only installations). Fresh installs enable the bridge plumbing and
-	// gate access on the runtime setup acknowledgement.
-	BridgeEnabled bool
+	Env             string
+	LogLevel        string
+	HTTPAddr        string
+	Token           string
+	SessionTTL      time.Duration
+	SecureCookies   bool
+	AllowedOrigin   string
+	AllowedHosts    []string
+	Provider        string
+	MPRISName       string
+	ExpectedUID     uint32
+	HasExpectedUID  bool
+	RequireUID      bool
+	FFmpegPath      string
+	ShutdownTimeout time.Duration
+	MaxClients      int
+	WriteTimeout    time.Duration
+	MutationLimit   int
+	LoginLimit      int
+	DiscoveryLimit  int
+	StaleAfter      time.Duration
+	SocketPath      string
+	LifecycleSocket string
+	LifecycleToken  string
+	BridgeSocket    string
+	BridgeTokenFile string
+	BridgeTimeout   time.Duration
 
-	// ManagedSetup is true when this service generated/persisted its own
-	// control token (fresh Docker install). The browser must complete the
+	// ManagedSetup is true when there is a setup file or generated token.
+	// The browser must complete the
 	// one-time local setup claim before discovery is enabled.
 	ManagedSetup bool
 	TokenFile    string
@@ -194,6 +188,7 @@ func LoadConfig(getenv func(string) string) (*Config, error) {
 	// Fresh Docker installs have no operator-supplied control token. Generate
 	// and persist a distinct secret in the private state volume on first start.
 	// Explicit legacy/CLI .env tokens keep taking precedence.
+	c.ManagedSetup = c.SetupFile != ""
 	if c.Token == "" && c.TokenFile != "" {
 		token, _, err := loadOrCreateSecret(c.TokenFile)
 		if err != nil {
@@ -222,24 +217,6 @@ func LoadConfig(getenv func(string) string) (*Config, error) {
 		c.SecureCookies = secure
 	}
 
-	rawDiscoveryApproved := strings.TrimSpace(getenv("DISCOVERY_APPROVED"))
-	if rawDiscoveryApproved != "" {
-		approved, err := strconv.ParseBool(rawDiscoveryApproved)
-		if err != nil {
-			l.errf("DISCOVERY_APPROVED: %q is not a boolean", rawDiscoveryApproved)
-		}
-		c.DiscoveryApproved = approved
-	} else if c.Env == config.EnvProduction && c.ManagedSetup {
-		// Fresh Docker installs leave this unset; discovery stays gated until
-		// the one-time browser setup acknowledgement is persisted.
-		c.DiscoveryApproved = false
-	}
-	c.BridgeEnabled = l.boolean("ENABLE_BRIDGE", true)
-	c.discoveryDisabled = !c.BridgeEnabled || (rawDiscoveryApproved != "" && !c.DiscoveryApproved)
-	if !c.BridgeEnabled {
-		c.BridgeSocket = ""
-		c.BridgeTokenFile = ""
-	}
 	rawHostIP := strings.TrimSpace(getenv("WEBRTC_HOST_IP"))
 	hostIP, hostIPErr := parseTailnetIPv4("WEBRTC_HOST_IP", rawHostIP)
 	if hostIPErr != nil {
@@ -413,11 +390,9 @@ func (c *Config) validate() []error {
 		add("LIFECYCLE_TOKEN must differ from CONTROL_TOKEN")
 	}
 
-	if c.BridgeSocket == "" && c.BridgeTokenFile == "" {
-		// Discovery is optional; MPRIS-only mode still works.
-	} else if c.BridgeSocket == "" || c.BridgeTokenFile == "" {
+	if (c.BridgeSocket == "") != (c.BridgeTokenFile == "") {
 		add("BRIDGE_SOCKET and BRIDGE_TOKEN_FILE must be set together")
-	} else {
+	} else if c.BridgeSocket != "" {
 		if !isUnixAbs(c.BridgeSocket) {
 			add("BRIDGE_SOCKET must be an absolute Unix socket path, got %q", c.BridgeSocket)
 		}

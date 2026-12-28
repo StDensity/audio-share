@@ -27,6 +27,5 @@ printf '%s\n' "$sinks" | awk '{print $2}' | grep -qx remote_audio ||
 [ -S "$SHARED/pcm" ] || fail "missing PCM socket $SHARED/pcm"
 [ -S "$SHARED/lifecycle.sock" ] || fail "missing lifecycle socket $SHARED/lifecycle.sock"
 
-# The discovery bridge is optional: a missing Spotify build or a failed
-# extension injection only disables discovery, not playback.
+# A bridge failure must not make an otherwise playable session unhealthy.
 exit 0

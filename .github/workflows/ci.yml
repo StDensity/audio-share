@@ -63,8 +63,6 @@ jobs:
           CONTROL_ORIGIN=https://audio.example.com
           CONTROL_ALLOWED_HOSTS=audio.example.com
           CONTROL_PORT=18090
-          DISCOVERY_APPROVED=false
-          ENABLE_BRIDGE=0
           EOF
           docker compose --env-file "$legacy_env" -f compose.yaml config --quiet
           rm -f "$legacy_env"

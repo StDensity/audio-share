@@ -1,7 +1,7 @@
 # Spicetify integration image
 
 This directory provides the locally built Spicetify layer for Remote Audio's
-optional self-hosted Spotify setup. It patches the pinned official Spotify
+self-hosted Spotify setup. It patches the pinned official Spotify
 client with Spicetify, injects the required Audio Share bridge and bakes the
 official pinned Marketplace custom app. It also exposes a loopback-only,
 allowlisted bridge for the client's own APIs.
@@ -137,10 +137,10 @@ control container reads the socket token from
 `/run/audiocontrol/bridge.token`.
 
 The bridge socket is `/run/audiocontrol/bridge.sock` (mode 0660) in the shared
-volume. The control service mounts the shared volume read-only and, when the
-optional discovery bridge is configured and approved, calls this socket using
-the per-run token in `/run/audiocontrol/bridge.token`. The MPRIS-only override
-disables the bridge instead.
+volume. The control service mounts the shared volume read-only. After setup,
+it calls this socket using the per-run token in `/run/audiocontrol/bridge.token`.
+The supervisor starts the bridge with every session. Basic playback stays
+available while the bridge reconnects.
 
 ## Marketplace and bridge
 

@@ -12,9 +12,7 @@ sidecar. A generated test tone means a manual development override selected
 Check `docker compose config` and the container logs. A fresh install needs no
 `.env` or host script: the first `docker compose up -d` builds the local images
 and generates distinct secrets. An existing `.env` with tokens must keep them
-distinct and valid, and an existing `DISCOVERY_APPROVED=false` with bridge
-paths is rejected unless `ENABLE_BRIDGE=0` preserves the legacy MPRIS-only
-fallback. See the [Compose and upgrade notes](configuration.md).
+distinct and valid. See the [Compose and upgrade notes](configuration.md).
 
 ## Sign-in fails
 

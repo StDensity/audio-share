@@ -64,7 +64,6 @@ services:
       shared-init:
         condition: service_completed_successfully
     environment:
-      ENABLE_BRIDGE: ${DEV_ENABLE_BRIDGE:-1}
       LIFECYCLE_TOKEN: ${DEV_LIFECYCLE_TOKEN:-dev-insecure-lifecycle-token-change-me}
       SPOTIFY_IDLE_TIMEOUT: ${DEV_SPOTIFY_IDLE_TIMEOUT:-30m}
       MAX_CLIENTS: ${DEV_MAX_CLIENTS:-4}
@@ -131,9 +130,8 @@ services:
       AUDIO_SOCKET: /run/audiocontrol/pcm
       LIFECYCLE_SOCKET: /run/audiocontrol/lifecycle.sock
       LIFECYCLE_TOKEN: ${DEV_LIFECYCLE_TOKEN:-dev-insecure-lifecycle-token-change-me}
-      BRIDGE_SOCKET: ${DEV_BRIDGE_SOCKET:-/run/audiocontrol/bridge.sock}
-      BRIDGE_TOKEN_FILE: ${DEV_BRIDGE_TOKEN_FILE:-/run/audiocontrol/bridge.token}
-      DISCOVERY_APPROVED: ${DEV_DISCOVERY_APPROVED:-true}
+      BRIDGE_SOCKET: /run/audiocontrol/bridge.sock
+      BRIDGE_TOKEN_FILE: /run/audiocontrol/bridge.token
       CONTROL_MUTATION_RATE: ${DEV_CONTROL_MUTATION_RATE:-120}
       CONTROL_LOGIN_RATE: ${DEV_CONTROL_LOGIN_RATE:-5}
       CONTROL_DISCOVERY_RATE: ${DEV_CONTROL_DISCOVERY_RATE:-120}
