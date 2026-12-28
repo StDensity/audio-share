@@ -154,9 +154,9 @@ headers are removed before forwarding, and response cookies are removed. The
 agent never opens a TCP listener: the proxy is reached through the authenticated
 Unix socket.
 
-The required `remote-bridge.js` extension is baked into the image and its token
-is injected at container start. There is no runtime extension or Marketplace
-manager in the agent.
+The required `remote-bridge.js` extension is installed by the runtime setup and
+its token is injected at container start. There is no runtime extension or
+Marketplace manager in the agent.
 ## Inactivity
 
 The loop runs every 30 seconds and applies only in **ready**:

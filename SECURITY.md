@@ -1,6 +1,6 @@
 # Security policy
 
-Use the latest supported source revision when reporting a vulnerability.
+Use the latest supported release or source revision when reporting a vulnerability.
 
 Please report security issues through GitHub's **Report a vulnerability** option
 in the repository's Security tab. Do not file suspected vulnerabilities as
@@ -18,6 +18,17 @@ Fresh Docker installs generate distinct secrets on first start and print a
 one-time setup code in the local control container logs; the browser claim is
 one-time, rate limited, and covered by the same Origin/Host allowlist checks as
 sign-in. Keep the control port on host loopback and never expose the setup
-page or container logs to untrusted networks. The Docker socket is never
-mounted. Release portable Compose files build from the repository source and
-never publish images.
+page or container logs to untrusted networks.
+
+Public GHCR images (`ghcr.io/stdensity/audio-share-control` and
+`ghcr.io/stdensity/audio-share-runtime`) contain only Remote Audio components.
+They exclude Spotify, Spicetify and Marketplace; the runtime downloads those
+from pinned, checksum-verified upstream releases into a local persisted volume
+at startup. Keep that volume, `.env`, backups and logs private, and never
+publish them. The Docker socket is never mounted, including for update checks.
+
+The release `compose.yaml` pulls the public images rather than building from
+source. Web and Android Settings show versions and update notices; checks read
+the latest stable GitHub Release metadata, automatic checks run at most every
+24 hours and can be turned off, and installs remain manual. Android downloads a
+signed release APK for installation. Update checks do not use a Docker socket.

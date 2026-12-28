@@ -1,8 +1,27 @@
-# Configure the control service
+# Configure Remote Audio
 
 Docker Compose generates the tokens on first start. To customize the service, put your settings in `.env` next to `compose.yaml` and run `docker compose up -d` again. See the [example environment file](../.env.example).
 
 Compose starts the Spicetify bridge automatically. Confirm the notice once during setup to use Spotify search, library and queue features. If the bridge goes offline, basic playback controls still work.
+
+## Components
+
+- **Control service** (`ghcr.io/stdensity/audio-share-control`; source builds tag it `remote-audio-control`) — playback, queue, search, library, lyrics, optional MPRIS integration and the shared Ogg/Opus streaming engine. It serves the React web client built from `frontend/control/client`.
+- **Spotify Desktop runtime** (`ghcr.io/stdensity/audio-share-runtime`; source builds tag it `spotify-spicetify`) — Spotify Desktop with Spicetify and Marketplace installed into a local persisted volume at startup, plus the lifecycle agent, capture sidecar and loopback-only bridge. Public images exclude Spotify, Spicetify and Marketplace; startup downloads pinned, checksum-verified upstream releases and shows progress in the browser.
+- **Android app** — Kotlin/Jetpack Compose client with Media3 playback and optional WebRTC transport. See [Android build instructions](../android/README.md).
+- **Web client** — React/TypeScript control UI served by the control service; see the [frontend notes](../frontend/control/client/README.md).
+
+No Docker socket is mounted. Updates and update checks do not need Docker access.
+
+## Compose files
+
+| Use case | Compose file | Notes |
+| --- | --- | --- |
+| Release install | `compose.yaml` from GitHub Releases | Pulls the public `ghcr.io/stdensity/audio-share-control` and `ghcr.io/stdensity/audio-share-runtime` images. Defaults to `latest`; set `AUDIO_SHARE_VERSION=vX.Y.Z` in `.env` to pin or roll back. Project name `audio-share`; control HTTP on `127.0.0.1:${CONTROL_PORT:-18090}`; first-run browser setup on loopback. |
+| Source checkout | tracked `compose.yaml` | Builds local `prod` images from the checkout. Project name `audio-share`; same loopback control port and first-run setup. |
+| Local development | `compose.dev.yaml` | Project name `audio-share-dev`; same Spotify stack with development overrides (`dev` images, dev tokens, loopback plain HTTP on 18091, secure cookie off). Never expose it. |
+
+Release Compose files are generated release assets attached to GitHub Releases and are not tracked in the repository. Keep `.env` next to `compose.yaml` when you replace the file.
 
 ## Private HTTPS
 
@@ -19,6 +38,7 @@ Replace the example hostname with yours. Include a non-default port in both valu
 
 | Setting | What to use |
 | --- | --- |
+| `AUDIO_SHARE_VERSION` | Release Compose only: image tag for both public images (default `latest`; set a tag such as `vX.Y.Z` to pin or roll back). |
 | `CONTROL_ORIGIN` | Your private HTTPS origin (or a loopback HTTP origin for local use). |
 | `CONTROL_ALLOWED_HOSTS` | The matching hostname (including a non-default port when present). |
 | `CONTROL_TOKEN` | Optional legacy override. Leave blank on a fresh Docker install so a private token is generated and persisted in the `audiocontrol-state` volume (`docker compose exec control cat /var/lib/audiocontrol/control-token`). |
@@ -30,9 +50,38 @@ Replace the example hostname with yours. Include a non-default port in both valu
 | `CONTROL_PAIR_RATE` | Optional pairing-code creation rate limit per minute (default `10`, range `1`-`120`). |
 | `CONTROL_PAIR_EXCHANGE_RATE` | Optional pairing exchange rate limit per minute (default `10`, range `1`-`120`). |
 
-## Versions
+## Updates and backups
 
-Compose uses `prod` for production checkouts and `dev` for development. Release files use the GitHub tag, such as `v0.1.0`.
+Use the update path for your install. Updates preserve your private volumes, session/setup state and `.env`.
+
+**Release install**
+
+```sh
+docker compose up -d --pull always
+```
+
+This pulls the latest stable images for both services. To pin a version or roll back, set it in `.env` next to `compose.yaml` and run the same command:
+
+```dotenv
+AUDIO_SHARE_VERSION=vX.Y.Z
+```
+
+Remove the setting or set it back to `latest` to follow new releases again.
+
+**Source checkout**
+
+```sh
+git pull --ff-only
+docker compose up -d --build
+```
+
+Source builds use the version from the checkout (`prod` for `compose.yaml`, `dev` for `compose.dev.yaml`). Release images are tagged with their GitHub release version.
+
+The web and Android Settings screens show versions and update notices. You can check for updates manually; automatic checks run at most every 24 hours and can be turned off. Checks read the latest stable GitHub Release metadata. Installs remain manual: Docker updates use the command above, and Android downloads a signed release APK for you to install. No Docker socket is mounted.
+
+**Backups**
+
+Back up `.env` and the private volumes before updating. Stop the stack with `docker compose down` (do not add `-v`) and archive the named volume data, for example the `spotify-spike-*` volumes and `audiocontrol-state` (or your `CONTROL_STATE_VOLUME`). Keep backups private: they contain your signed-in Spotify profile, tokens or session state. Never publish backups, profile data or images containing third-party materials.
 
 ## WebRTC transport
 
@@ -76,6 +125,6 @@ docker inspect "$(docker compose ps -q control)" --format '{{range .Mounts}}{{if
 1. Record the printed volume name. If the command fails or prints nothing, check the old deployment before continuing.
 2. Run `docker compose down` from the old checkout. Keep all volumes. If you use a runtime overlay, include it in the Compose command.
 3. Set `CONTROL_STATE_VOLUME` in your existing `.env` to the exact name you recorded. This reuses the volume containing your sessions, paired devices and setup state.
-4. Update the checkout and run `docker compose up -d --build`. The Spotify profile volumes keep their existing names.
+4. Update with the command for your install: release Compose uses `docker compose up -d --pull always`, and a source checkout uses `docker compose up -d --build`. The Spotify profile volumes keep their existing names.
 
 [Quick start](installation.md) · [All guides](README.md)

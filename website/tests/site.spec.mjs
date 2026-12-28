@@ -13,7 +13,7 @@ test("the homepage and installation guide use the same repository", async ({ pag
   await expect(page.locator("main")).toContainText("docker compose exec control cat /var/lib/audiocontrol/control-token");
   for (const guide of ["installation", "android"]) {
     await page.goto("/docs/" + guide + "/");
-    await expect(page.getByRole("link", { name: "GitHub Releases" })).toHaveAttribute(
+    await expect(page.getByRole("link", { name: "GitHub Releases" }).first()).toHaveAttribute(
       "href", repo + "/releases",
     );
   }

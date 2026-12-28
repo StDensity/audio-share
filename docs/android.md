@@ -6,8 +6,9 @@ token ready. If you haven't set up the server yet, [start here](installation.md)
 ## 1. Get the app
 
 On your phone, open [GitHub Releases](https://github.com/StDensity/audio-share/releases).
-Under **Assets**, download the latest Android **.apk** file. Tap the download
-and follow Android's installation prompts.
+Under **Assets**, download the latest signed Android **.apk** file. Tap the
+download and follow Android's installation prompts. Only install signed release
+APKs from the official Releases page.
 
 If no APK is listed yet, open your server's HTTPS address in your phone's
 browser. You can listen and manage extensions there too.
@@ -20,7 +21,19 @@ browser. You can listen and manage extensions there too.
 
 [Find your control token](installation.md#4-connect-your-phone)
 
-## 3. Open Marketplace
+## 3. Versions and updates
+
+Open **Settings** to see the app version and the server version. Select the
+manual check to look for updates; automatic checks run at most once every 24
+hours and can be turned off. Update notices come from the latest stable GitHub
+Release.
+
+When an update is available, the app downloads the signed release APK; Android
+prompts you to install it manually over the existing app. Update checks do not
+use a Docker socket and do not change your server. See [updates and backups](configuration.md#updates-and-backups)
+for server updates.
+
+## 4. Open Marketplace
 
 Tap **Start Spotify** if the player is stopped. Once you're signed in to
 Spotify, open **Settings → Spotify Desktop → Manage Extensions**.
