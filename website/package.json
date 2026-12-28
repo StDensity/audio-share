@@ -17,5 +17,11 @@
     "@ui-sdk/web": "0.1.0-beta.26",
     "astro": "7.5.3",
     "typescript": "6.0.3"
+  },
+  "overrides": {
+    "svgo": {
+      "css-select": "7.0.0",
+      "css-what": "8.1.0"
+    }
   }
 }
