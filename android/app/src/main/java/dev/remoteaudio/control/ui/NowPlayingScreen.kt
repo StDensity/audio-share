@@ -74,6 +74,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.SliderState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -181,22 +182,24 @@ private fun PlayerSlider(
         disabledActiveTrackColor = disabledTrack,
         disabledInactiveTrackColor = disabledTrack,
     )
+    // The seek range changes when a track loads or playback moves to another song.
+    val sliderState = remember(valueRange) { SliderState(value = value, trackRange = valueRange) }
+    sliderState.value = value
     Slider(
-        value = value,
+        state = sliderState,
         onValueChange = onValueChange,
         modifier = modifier,
         enabled = enabled,
         onValueChangeFinished = onValueChangeFinished,
         colors = colors,
-        valueRange = valueRange,
         thumb = {
             // Keep Material touch and endpoint geometry, draw both parts on one axis.
             Spacer(Modifier.size(thumbSize))
         },
         track = { state ->
-            val range = state.valueRange.endInclusive - state.valueRange.start
+            val range = state.trackRange.endInclusive - state.trackRange.start
             val fraction = if (range > 0f) {
-                ((state.value - state.valueRange.start) / range).coerceIn(0f, 1f)
+                ((state.value - state.trackRange.start) / range).coerceIn(0f, 1f)
             } else {
                 0f
             }

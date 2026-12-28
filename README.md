@@ -119,7 +119,7 @@ npx playwright install chromium
 npm test
 ```
 
-The Android build requires JDK 17 and Android SDK Platform 35. GitHub Actions runs these checks on pushes and pull requests.
+The Android build requires JDK 17, Android SDK Platform 37.2 and Build-Tools 36.0.0. GitHub Actions runs these checks on pushes and pull requests.
 
 ## Security and privacy
 

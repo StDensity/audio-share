@@ -10,7 +10,7 @@ integration details are described in the root [README](../README.md).
 Requirements:
 
 - JDK 17
-- Android SDK Platform 35 and Build-Tools 35.0.0
+- Android SDK Platform 37.2 and Build-Tools 36.0.0
 - Network access to Google Maven and Maven Central for Gradle dependencies
 
 From this directory:

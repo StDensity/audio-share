@@ -45,7 +45,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
 import androidx.compose.material3.pulltorefresh.PullToRefreshState
-import androidx.compose.material3.pulltorefresh.pullToRefreshIndicator
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -583,19 +582,16 @@ fun AppPullToRefreshIndicator(
     isRefreshing: Boolean,
     modifier: Modifier = Modifier,
 ) {
-    Box(
-        modifier = modifier
-            .pullToRefreshIndicator(
-                state = state,
-                isRefreshing = isRefreshing,
-                threshold = PullToRefreshDefaults.PositionalThreshold,
-                shape = CircleShape,
-                containerColor = AppColors.SurfaceHigh,
-                elevation = 6.dp,
-            )
-            .border(1.dp, AppColors.Border, CircleShape),
-        contentAlignment = Alignment.Center,
+    PullToRefreshDefaults.IndicatorBox(
+        state = state,
+        isRefreshing = isRefreshing,
+        modifier = modifier,
+        maxDistance = PullToRefreshDefaults.PositionalThreshold,
+        shape = CircleShape,
+        containerColor = AppColors.SurfaceHigh,
+        elevation = 6.dp,
     ) {
+        Spacer(Modifier.matchParentSize().border(1.dp, AppColors.Border, CircleShape))
         if (isRefreshing) {
             CircularProgressIndicator(
                 modifier = Modifier.size(20.dp),
