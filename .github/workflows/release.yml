@@ -1,42 +1,441 @@
-name: Release compose asset
+name: Release
+
+# Stable releases run only for explicit vX.Y.Z tags (or an explicit
+# workflow_dispatch of an existing stable tag). There is no branch/main trigger
+# and no automatic publishing on main.
+#
+# The dev image tag is published only with explicit opt-in:
+#   - workflow_dispatch with publish_dev=true (empty tag builds the selected ref)
+#   - or pushing the `dev` tag when repository variable
+#     AUDIO_SHARE_PUBLISH_DEV_TAG=true
+# Dev never promotes latest and never creates a GitHub release.
+#
+# Required repository secrets for stable Android signing (fail closed):
+#   AUDIO_SHARE_RELEASE_KEYSTORE_BASE64  base64 of the release keystore
+#   AUDIO_SHARE_RELEASE_STORE_PASSWORD
+#   AUDIO_SHARE_RELEASE_KEY_ALIAS
+#   AUDIO_SHARE_RELEASE_KEY_PASSWORD
+# No secret value is ever echoed; values are passed via step env only.
 
 on:
-  release:
-    types: [published]
+  push:
+    tags: ["v*", "dev"]
   workflow_dispatch:
     inputs:
       tag:
-        description: GitHub release tag in vX.Y.Z form (image tags and binary version are derived from it)
-        required: true
+        description: "Stable release tag vX.Y.Z to publish (leave empty with publish_dev=true for dev images from the selected ref)"
+        required: false
+        default: ""
         type: string
+      publish_dev:
+        description: "Explicit opt-in to publish dev images (never latest, no GitHub release)"
+        required: false
+        default: false
+        type: boolean
 
 permissions:
-  contents: write
+  contents: read
+
+concurrency:
+  group: release-${{ github.repository }}-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  CONTROL_IMAGE: ghcr.io/stdensity/audio-share-control
+  RUNTIME_IMAGE: ghcr.io/stdensity/audio-share-runtime
 
 jobs:
-  compose:
-    name: Publish portable Compose file
+  validate:
+    name: Validate release metadata
     runs-on: ubuntu-latest
-    env:
-      TAG: ${{ github.event.release.tag_name || inputs.tag }}
+    outputs:
+      tag: ${{ steps.meta.outputs.tag }}
+      channel: ${{ steps.meta.outputs.channel }}
+      version: ${{ steps.meta.outputs.version }}
+      versionName: ${{ steps.meta.outputs.versionName }}
+      versionCode: ${{ steps.meta.outputs.versionCode }}
+      imageTag: ${{ steps.meta.outputs.imageTag }}
+      publishLatest: ${{ steps.meta.outputs.publishLatest }}
+      stable: ${{ steps.meta.outputs.stable }}
+      checkout_ref: ${{ steps.meta.outputs.checkout_ref }}
+      commit: ${{ steps.meta.outputs.commit }}
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ env.TAG }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Resolve and validate release tag
+        id: meta
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
+          INPUT_TAG: ${{ inputs.tag }}
+          INPUT_PUBLISH_DEV: ${{ inputs.publish_dev }}
+          DEV_TAG_OPT_IN: ${{ vars.AUDIO_SHARE_PUBLISH_DEV_TAG }}
+          GH_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          tag=""
+          checkout_ref=""
+          commit=""
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            tag="${INPUT_TAG:-}"
+            if [ -z "$tag" ] || [ "$tag" = "dev" ]; then
+              if [ "${INPUT_PUBLISH_DEV:-false}" != "true" ]; then
+                echo "Dev publishing requires explicit opt-in: set workflow_dispatch publish_dev=true." >&2
+                exit 1
+              fi
+              tag="dev"
+              checkout_ref="$GH_SHA"
+              commit="$GH_SHA"
+            else
+              if ! git rev-parse -q --verify "refs/tags/${tag}^{commit}" >/dev/null; then
+                echo "Stable release tag does not exist in this repository." >&2
+                exit 1
+              fi
+              checkout_ref="refs/tags/${tag}"
+              commit="$(git rev-parse "refs/tags/${tag}^{commit}")"
+            fi
+          else
+            tag="$REF_NAME"
+            if [ "$tag" = "dev" ]; then
+              if [ "${DEV_TAG_OPT_IN:-}" != "true" ]; then
+                echo "Dev tag publishing requires explicit opt-in: set repository variable AUDIO_SHARE_PUBLISH_DEV_TAG=true and push the dev tag, or use workflow_dispatch with publish_dev=true." >&2
+                exit 1
+              fi
+              checkout_ref="refs/tags/dev"
+              commit="$(git rev-parse "refs/tags/dev^{commit}")"
+            else
+              if ! git rev-parse -q --verify "refs/tags/${tag}^{commit}" >/dev/null; then
+                echo "Pushed release tag is not available in the checkout." >&2
+                exit 1
+              fi
+              checkout_ref="refs/tags/${tag}"
+              commit="$(git rev-parse "refs/tags/${tag}^{commit}")"
+            fi
+          fi
+          dev_opt_in="false"
+          if [ "$tag" = "dev" ]; then dev_opt_in="true"; fi
+          node scripts/release-meta.mjs --tag "$tag" --dev-opt-in "$dev_opt_in" --github-output "$GITHUB_OUTPUT"
+          echo "checkout_ref=$checkout_ref" >> "$GITHUB_OUTPUT"
+          echo "commit=$commit" >> "$GITHUB_OUTPUT"
+
+  ci:
+    name: CI test gates
+    needs: validate
+    permissions:
+      contents: read
+    uses: ./.github/workflows/ci.yml
+    with:
+      ref: ${{ needs.validate.outputs.checkout_ref }}
+
+  release:
+    name: Publish stable release
+    needs: [validate, ci]
+    if: needs.validate.outputs.channel == 'stable'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      packages: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.validate.outputs.checkout_ref }}
+          fetch-depth: 0
+          persist-credentials: false
       - uses: actions/setup-node@v7
         with:
           node-version: 22
-      - name: Render and validate portable Compose file
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: gradle
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: "platform-tools platforms;android-37.2 build-tools;36.0.0"
+      - name: Verify checkout matches validated tag commit
+        env:
+          EXPECTED_COMMIT: ${{ needs.validate.outputs.commit }}
         run: |
           set -euo pipefail
-          node scripts/render-portable-compose.mjs --ref "$TAG" --output dist/compose.yaml
-          grep -Fq "image: spotify-spicetify:$TAG" dist/compose.yaml
-          grep -Fq "image: remote-audio-control:$TAG" dist/compose.yaml
-          grep -Fq "VERSION: $TAG" dist/compose.yaml
-          docker compose -f dist/compose.yaml config --quiet
-      - name: Attach Compose file to GitHub Release
+          actual="$(git rev-parse HEAD)"
+          if [ "$actual" != "$EXPECTED_COMMIT" ]; then
+            echo "Checked out commit does not match the validated tag commit." >&2
+            exit 1
+          fi
+      - name: Build and verify signed release APK
+        env:
+          AUDIO_SHARE_VERSION: ${{ needs.validate.outputs.tag }}
+          RELEASE_KEYSTORE_BASE64: ${{ secrets.AUDIO_SHARE_RELEASE_KEYSTORE_BASE64 }}
+          AUDIO_SHARE_RELEASE_STORE_PASSWORD: ${{ secrets.AUDIO_SHARE_RELEASE_STORE_PASSWORD }}
+          AUDIO_SHARE_RELEASE_KEY_ALIAS: ${{ secrets.AUDIO_SHARE_RELEASE_KEY_ALIAS }}
+          AUDIO_SHARE_RELEASE_KEY_PASSWORD: ${{ secrets.AUDIO_SHARE_RELEASE_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          missing=0
+          for name in RELEASE_KEYSTORE_BASE64 AUDIO_SHARE_RELEASE_STORE_PASSWORD AUDIO_SHARE_RELEASE_KEY_ALIAS AUDIO_SHARE_RELEASE_KEY_PASSWORD; do
+            if [ -z "${!name:-}" ]; then
+              echo "Missing required release secret: $name" >&2
+              missing=1
+            fi
+          done
+          if [ "$missing" -ne 0 ]; then
+            echo "Release signing secrets are required; refusing to build an unsigned or debug-signed APK." >&2
+            exit 1
+          fi
+          umask 077
+          keystore="$RUNNER_TEMP/audio-share-release.jks"
+          trap 'rm -f "$keystore"' EXIT
+          printf '%s' "$RELEASE_KEYSTORE_BASE64" | tr -d '\r\n' | base64 --decode > "$keystore"
+          test -s "$keystore"
+          export AUDIO_SHARE_RELEASE_STORE_FILE="$keystore"
+          (
+            cd android
+            ./gradlew --no-daemon :app:assembleRelease
+          )
+          version_name="$(node scripts/release-meta.mjs --tag "$AUDIO_SHARE_VERSION" --field versionName)"
+          version_code="$(node scripts/release-meta.mjs --tag "$AUDIO_SHARE_VERSION" --field versionCode)"
+          apk="android/app/build/outputs/apk/release/app-release.apk"
+          test -s "$apk"
+          sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          test -n "$sdk"
+          build_tools="$(find "$sdk/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)"
+          apksigner="$build_tools/apksigner"
+          if [ -x "$build_tools/aapt" ]; then aapt="$build_tools/aapt"; else aapt="$build_tools/aapt2"; fi
+          "$apksigner" verify --verbose "$apk"
+          if "$apksigner" verify --print-certs "$apk" | grep -qi "CN=Android Debug"; then
+            echo "Refusing to publish a debug-signed APK." >&2
+            exit 1
+          fi
+          badging="$("$aapt" dump badging "$apk")"
+          printf '%s\n' "$badging" | grep -Fq "versionCode='$version_code'"
+          printf '%s\n' "$badging" | grep -Fq "versionName='$version_name'"
+          if printf '%s\n' "$badging" | grep -Fq "application-debuggable"; then
+            echo "Refusing to publish a debuggable APK." >&2
+            exit 1
+          fi
+          mkdir -p dist
+          cp "$apk" "dist/Audio-Share-${AUDIO_SHARE_VERSION}.apk"
+          test -s "dist/Audio-Share-${AUDIO_SHARE_VERSION}.apk"
+      - name: Render and validate portable Compose file, notes and checksums
+        env:
+          TAG: ${{ needs.validate.outputs.tag }}
+          COMMIT: ${{ needs.validate.outputs.commit }}
+        run: |
+          set -euo pipefail
+          node scripts/render-portable-compose.mjs --ref "$TAG" --input compose.yaml --output dist/compose.yaml
+          grep -Fq 'image: ghcr.io/stdensity/audio-share-control:${AUDIO_SHARE_VERSION:-latest}' dist/compose.yaml
+          grep -Fq 'image: ghcr.io/stdensity/audio-share-runtime:${AUDIO_SHARE_VERSION:-latest}' dist/compose.yaml
+          grep -Fq 'docker compose up -d --pull always' dist/compose.yaml
+          ! grep -Eq '^[[:space:]]*build:[[:space:]]*' dist/compose.yaml
+          ! grep -Eq '^[[:space:]]*pull_policy:' dist/compose.yaml
+          render_tmp="$(mktemp -d)"
+          cp dist/compose.yaml "$render_tmp/compose.yaml"
+          (cd "$render_tmp" && docker compose -f compose.yaml config --quiet)
+          pinned="$(cd "$render_tmp" && AUDIO_SHARE_VERSION="$TAG" docker compose -f compose.yaml config)"
+          printf '%s\n' "$pinned" | grep -Fq "ghcr.io/stdensity/audio-share-control:$TAG"
+          printf '%s\n' "$pinned" | grep -Fq "ghcr.io/stdensity/audio-share-runtime:$TAG"
+          rm -rf "$render_tmp"
+          node scripts/release-notes.mjs --tag "$TAG" --apk "Audio-Share-${TAG}.apk" --commit "$COMMIT" --output dist/release-notes.md
+          (
+            cd dist
+            sha256sum "Audio-Share-${TAG}.apk" compose.yaml > SHA256SUMS
+            sha256sum -c SHA256SUMS
+          )
+          test -s dist/SHA256SUMS
+      - name: Build Linux AMD64 release images and guard against dirty images
+        env:
+          VERSION: ${{ needs.validate.outputs.tag }}
+          TAG: ${{ needs.validate.outputs.imageTag }}
+        run: |
+          set -euo pipefail
+          run_id="${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          control_staging="audio-share-release/control:${run_id}"
+          runtime_staging="audio-share-release/runtime:${run_id}"
+          control_target="${CONTROL_IMAGE}:${TAG}"
+          runtime_target="${RUNTIME_IMAGE}:${TAG}"
+          # Remove any pre-existing local tags so stale/dirty images can never
+          # be tagged or pushed by this release.
+          for ref in "$control_staging" "$runtime_staging" \
+            "$control_target" "${CONTROL_IMAGE}:latest" \
+            "$runtime_target" "${RUNTIME_IMAGE}:latest"; do
+            docker image rm -f "$ref" >/dev/null 2>&1 || true
+            if docker image inspect "$ref" >/dev/null 2>&1; then
+              echo "Refusing to continue: local image still exists after removal: $ref" >&2
+              exit 1
+            fi
+          done
+          control_started="$(date +%s)"
+          docker build --pull --platform linux/amd64 \
+            --build-arg "VERSION=$VERSION" \
+            --target control \
+            -f Dockerfile \
+            -t "$control_staging" .
+          node scripts/check-release-image.mjs --role control --image "$control_staging" --built-after "$control_started" --version "$VERSION"
+          runtime_started="$(date +%s)"
+          docker build --pull --platform linux/amd64 \
+            --build-arg "VERSION=$VERSION" \
+            -f deploy/spicetify/Dockerfile \
+            -t "$runtime_staging" .
+          node scripts/check-release-image.mjs --role runtime --image "$runtime_staging" --built-after "$runtime_started" --version "$VERSION"
+          {
+            echo "CONTROL_STAGING=$control_staging"
+            echo "RUNTIME_STAGING=$runtime_staging"
+          } >> "$GITHUB_ENV"
+      - name: Create unpublished draft release with all assets
+        id: draft
         env:
           GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.validate.outputs.tag }}
         run: |
           set -euo pipefail
-          gh release upload "$TAG" dist/compose.yaml --clobber
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "A GitHub release for this tag already exists; refusing to overwrite it." >&2
+            exit 1
+          fi
+          gh release create "$TAG" --draft --verify-tag --title "Remote Audio $TAG" --notes-file dist/release-notes.md
+          release_id="$(gh api "repos/${GITHUB_REPOSITORY}/releases/tags/${TAG}" --jq .id)"
+          test -n "$release_id"
+          echo "release_id=$release_id" >> "$GITHUB_OUTPUT"
+          gh release upload "$TAG" "dist/Audio-Share-${TAG}.apk" dist/compose.yaml dist/SHA256SUMS
+      - name: Log in to GHCR
+        env:
+          GHCR_TOKEN: ${{ github.token }}
+          GHCR_USER: ${{ github.actor }}
+        run: |
+          set -euo pipefail
+          test -n "$GHCR_TOKEN"
+          test -n "$GHCR_USER"
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io --username "$GHCR_USER" --password-stdin
+      - name: Publish versioned GHCR images
+        env:
+          TAG: ${{ needs.validate.outputs.imageTag }}
+        run: |
+          set -euo pipefail
+          test -n "$CONTROL_STAGING"
+          test -n "$RUNTIME_STAGING"
+          docker tag "$CONTROL_STAGING" "${CONTROL_IMAGE}:${TAG}"
+          docker push "${CONTROL_IMAGE}:${TAG}"
+          docker tag "$RUNTIME_STAGING" "${RUNTIME_IMAGE}:${TAG}"
+          docker push "${RUNTIME_IMAGE}:${TAG}"
+      - name: Promote latest after checks and artifacts succeeded
+        env:
+          TAG: ${{ needs.validate.outputs.imageTag }}
+        run: |
+          set -euo pipefail
+          if [ "${{ needs.validate.outputs.publishLatest }}" != "true" ]; then
+            echo "Stable release expected publishLatest=true." >&2
+            exit 1
+          fi
+          docker tag "$CONTROL_STAGING" "${CONTROL_IMAGE}:latest"
+          docker push "${CONTROL_IMAGE}:latest"
+          docker tag "$RUNTIME_STAGING" "${RUNTIME_IMAGE}:latest"
+          docker push "${RUNTIME_IMAGE}:latest"
+      - name: Publish GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_ID: ${{ steps.draft.outputs.release_id }}
+        run: |
+          set -euo pipefail
+          test -n "$RELEASE_ID"
+          gh api --method PATCH "repos/${GITHUB_REPOSITORY}/releases/${RELEASE_ID}" \
+            -F draft=false -F prerelease=false -f make_latest=true >/dev/null
+      - name: Delete unpublished draft release on failure
+        if: failure() && steps.draft.outputs.release_id != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_ID: ${{ steps.draft.outputs.release_id }}
+        run: |
+          set -euo pipefail
+          draft="$(gh api "repos/${GITHUB_REPOSITORY}/releases/${RELEASE_ID}" --jq '.draft' 2>/dev/null || true)"
+          if [ "$draft" = "true" ]; then
+            gh api --method DELETE "repos/${GITHUB_REPOSITORY}/releases/${RELEASE_ID}" >/dev/null || true
+          fi
+      - name: Log out of GHCR
+        if: always()
+        run: docker logout ghcr.io >/dev/null 2>&1 || true
+
+  dev:
+    name: Publish dev images
+    needs: [validate, ci]
+    if: needs.validate.outputs.channel == 'dev'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.validate.outputs.checkout_ref }}
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - name: Verify checkout matches validated dev commit
+        env:
+          EXPECTED_COMMIT: ${{ needs.validate.outputs.commit }}
+        run: |
+          set -euo pipefail
+          actual="$(git rev-parse HEAD)"
+          if [ "$actual" != "$EXPECTED_COMMIT" ]; then
+            echo "Checked out commit does not match the validated dev commit." >&2
+            exit 1
+          fi
+      - name: Build and guard dev Linux AMD64 images
+        env:
+          VERSION: dev
+          TAG: dev
+        run: |
+          set -euo pipefail
+          run_id="${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          control_staging="audio-share-release/control:dev-${run_id}"
+          runtime_staging="audio-share-release/runtime:dev-${run_id}"
+          for ref in "$control_staging" "$runtime_staging" \
+            "${CONTROL_IMAGE}:dev" "${RUNTIME_IMAGE}:dev"; do
+            docker image rm -f "$ref" >/dev/null 2>&1 || true
+            if docker image inspect "$ref" >/dev/null 2>&1; then
+              echo "Refusing to continue: local image still exists after removal." >&2
+              exit 1
+            fi
+          done
+          control_started="$(date +%s)"
+          docker build --pull --platform linux/amd64 \
+            --build-arg "VERSION=$VERSION" \
+            --target control \
+            -f Dockerfile \
+            -t "$control_staging" .
+          node scripts/check-release-image.mjs --role control --image "$control_staging" --built-after "$control_started" --version "$VERSION"
+          runtime_started="$(date +%s)"
+          docker build --pull --platform linux/amd64 \
+            --build-arg "VERSION=$VERSION" \
+            -f deploy/spicetify/Dockerfile \
+            -t "$runtime_staging" .
+          node scripts/check-release-image.mjs --role runtime --image "$runtime_staging" --built-after "$runtime_started" --version "$VERSION"
+          {
+            echo "CONTROL_STAGING=$control_staging"
+            echo "RUNTIME_STAGING=$runtime_staging"
+          } >> "$GITHUB_ENV"
+      - name: Log in to GHCR
+        env:
+          GHCR_TOKEN: ${{ github.token }}
+          GHCR_USER: ${{ github.actor }}
+        run: |
+          set -euo pipefail
+          test -n "$GHCR_TOKEN"
+          test -n "$GHCR_USER"
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io --username "$GHCR_USER" --password-stdin
+      - name: Publish dev images without promoting latest
+        env:
+          TAG: dev
+        run: |
+          set -euo pipefail
+          test -n "$CONTROL_STAGING"
+          test -n "$RUNTIME_STAGING"
+          docker tag "$CONTROL_STAGING" "${CONTROL_IMAGE}:${TAG}"
+          docker push "${CONTROL_IMAGE}:${TAG}"
+          docker tag "$RUNTIME_STAGING" "${RUNTIME_IMAGE}:${TAG}"
+          docker push "${RUNTIME_IMAGE}:${TAG}"
+      - name: Log out of GHCR
+        if: always()
+        run: docker logout ghcr.io >/dev/null 2>&1 || true
