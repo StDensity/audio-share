@@ -39,6 +39,7 @@ Replace the example hostname with yours. Include a non-default port in both valu
 | Setting | What to use |
 | --- | --- |
 | `AUDIO_SHARE_VERSION` | Release Compose only: image tag for both public images (default `latest`; set a tag such as `vX.Y.Z` to pin or roll back). |
+| `UPDATE_CHECK_ENABLED` | Release/source server: set `false` to disable the web server's GitHub release metadata checks (default `true`; no update is installed automatically). |
 | `CONTROL_ORIGIN` | Your private HTTPS origin (or a loopback HTTP origin for local use). |
 | `CONTROL_ALLOWED_HOSTS` | The matching hostname (including a non-default port when present). |
 | `CONTROL_TOKEN` | Optional legacy override. Leave blank on a fresh Docker install so a private token is generated and persisted in the `audiocontrol-state` volume (`docker compose exec control cat /var/lib/audiocontrol/control-token`). |
@@ -79,7 +80,7 @@ docker compose up -d --build
 
 Source builds use the version from the checkout (`prod` for `compose.yaml`, `dev` for `compose.dev.yaml`). Release images are tagged with their GitHub release version.
 
-The web and Android Settings screens show versions and update notices. You can check for updates manually; automatic checks run at most every 24 hours and can be turned off. Checks read the latest stable GitHub Release metadata. Installs remain manual: Docker updates use the command above, and Android downloads a signed release APK for you to install. No Docker socket is mounted.
+The web and Android Settings screens show versions and update notices. The web server checks when Settings is opened and caches GitHub results for up to 24 hours; set `UPDATE_CHECK_ENABLED=false` in `.env` to disable web checks. Android independently checks when its Settings screen opens, caches results for 24 hours, and has a **Check automatically** switch. Both also offer manual checks. Checks read public stable GitHub Release metadata. Installs remain manual: Docker updates use the command above, and Android opens the signed release APK for you to install. No Docker socket is mounted.
 
 **Backups**
 

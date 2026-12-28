@@ -266,19 +266,17 @@ jobs:
               exit 1
             fi
           done
-          control_started="$(date +%s)"
           docker build --pull --platform linux/amd64 \
             --build-arg "VERSION=$VERSION" \
             --target control \
             -f Dockerfile \
             -t "$control_staging" .
-          node scripts/check-release-image.mjs --role control --image "$control_staging" --built-after "$control_started" --version "$VERSION"
-          runtime_started="$(date +%s)"
+          node scripts/check-release-image.mjs --role control --image "$control_staging" --version "$VERSION"
           docker build --pull --platform linux/amd64 \
             --build-arg "VERSION=$VERSION" \
             -f deploy/spicetify/Dockerfile \
             -t "$runtime_staging" .
-          node scripts/check-release-image.mjs --role runtime --image "$runtime_staging" --built-after "$runtime_started" --version "$VERSION"
+          node scripts/check-release-image.mjs --role runtime --image "$runtime_staging" --version "$VERSION"
           {
             echo "CONTROL_STAGING=$control_staging"
             echo "RUNTIME_STAGING=$runtime_staging"
@@ -399,19 +397,17 @@ jobs:
               exit 1
             fi
           done
-          control_started="$(date +%s)"
           docker build --pull --platform linux/amd64 \
             --build-arg "VERSION=$VERSION" \
             --target control \
             -f Dockerfile \
             -t "$control_staging" .
-          node scripts/check-release-image.mjs --role control --image "$control_staging" --built-after "$control_started" --version "$VERSION"
-          runtime_started="$(date +%s)"
+          node scripts/check-release-image.mjs --role control --image "$control_staging" --version "$VERSION"
           docker build --pull --platform linux/amd64 \
             --build-arg "VERSION=$VERSION" \
             -f deploy/spicetify/Dockerfile \
             -t "$runtime_staging" .
-          node scripts/check-release-image.mjs --role runtime --image "$runtime_staging" --built-after "$runtime_started" --version "$VERSION"
+          node scripts/check-release-image.mjs --role runtime --image "$runtime_staging" --version "$VERSION"
           {
             echo "CONTROL_STAGING=$control_staging"
             echo "RUNTIME_STAGING=$runtime_staging"

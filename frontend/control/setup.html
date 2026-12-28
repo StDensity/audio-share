@@ -19,11 +19,23 @@
         <span>Remote Audio</span>
       </h1>
     </header>
+    <section
+      class="card install-progress"
+      id="install-progress"
+      data-state="{{.InstallState}}"
+      data-active="{{if .InstallActive}}true{{else}}false{{end}}"
+      {{if not .InstallKnown}}hidden{{end}}
+    >
+      <p class="eyebrow">First-run progress</p>
+      <p class="install-progress-status" id="install-progress-status" role="status" aria-live="polite">{{.InstallLabel}}</p>
+      <p class="hint" id="install-progress-detail">{{.InstallDetail}}</p>
+      <progress class="install-progress-bar" id="install-progress-bar" max="{{.InstallTotal}}" value="{{.InstallStep}}"></progress>
+    </section>
     <section class="card login">
       <p class="eyebrow">First-run setup</p>
       <h2>Claim this server</h2>
       <p class="hint">Open this page on the computer running Docker. Enter the one-time setup code shown in the control container logs (<code>docker compose logs control</code>). The code is removed after setup is claimed.</p>
-      {{if .}}<p class="message error" role="alert">{{.}}</p>{{end}}
+      {{if .Message}}<p class="message error" role="alert">{{.Message}}</p>{{end}}
       <form method="post" action="/api/setup" class="login-form">
         <label for="code">Setup code</label>
         <input id="code" name="code" type="text" autocomplete="one-time-code" autocapitalize="off" spellcheck="false" placeholder="xxxx-xxxx-xxxx-xxxx" required autofocus>
@@ -36,5 +48,6 @@
       <p class="hint">Basic playback remains available if discovery is unavailable later.</p>
     </section>
   </main>
+  <script src="/static/setup-progress.js" defer></script>
 </body>
 </html>

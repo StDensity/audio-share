@@ -37,10 +37,10 @@ passwords.
    music-service account, or Spotify client.
 
 Open **Settings** to see the app and server versions. You can check for updates
-manually; automatic checks run at most every 24 hours and can be turned off.
-The app reads the latest stable GitHub Release and downloads the signed release
-APK when an update is available; Android installs it manually after you
-confirm. Update checks do not use a Docker socket. See the
+manually; **Check automatically** controls the once-per-day release check. The
+app reads public latest-release metadata and opens the signed APK download page
+when an update is available; Android installs it manually after you confirm.
+Update checks do not use a Docker socket. See the
 [Android setup guide](../docs/android.md) for QR pairing and Marketplace.
 
 Use a trusted TLS endpoint and keep the service on a private network. Avoid

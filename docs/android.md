@@ -24,9 +24,9 @@ browser. You can listen and manage extensions there too.
 ## 3. Versions and updates
 
 Open **Settings** to see the app version and the server version. Select the
-manual check to look for updates; automatic checks run at most once every 24
-hours and can be turned off. Update notices come from the latest stable GitHub
-Release.
+manual check to look for updates. **Check automatically** enables or disables
+the app's once-per-day check. Update notices come from public stable GitHub
+Release metadata.
 
 To update, download the signed APK and open it on your phone. Android will
 ask you to confirm installation. If you previously installed a debug APK with

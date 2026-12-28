@@ -19,6 +19,11 @@ import {
   trackUriOf,
 } from "../services/playback";
 import { parseLyricsResponse } from "../services/lyrics";
+import { installProgressInfo, parseInstallState } from "../services/installProgress";
+import {
+  sanitizeUpdateStatus,
+  updateAvailable as computeUpdateAvailable,
+} from "../services/updates";
 import {
   ALBUM_URI_RE,
   ARTIST_URI_RE,
@@ -88,6 +93,7 @@ import type {
   DiscoveryTrack,
   HistoryData,
   HomeData,
+  InstallState,
   IntentPayload,
   Lease,
   LibraryData,
@@ -125,6 +131,7 @@ import type {
   TrackSheetState,
   TransportKind,
   TransportPreference,
+  UpdateStatus,
   ViewName,
 } from "../types";
 
@@ -412,6 +419,20 @@ export class ControlStore {
   health: ServerHealth | null = null;
   healthBusy = false;
   healthError = "";
+  updateStatus: UpdateStatus | null = null;
+  updateBusy = false;
+  updateError = "";
+  updateNotice = "";
+  updateUnsupported = false;
+  updateDialogOpen = false;
+  private updateLoaded = false;
+  private updatePromise: Promise<void> | null = null;
+  installStatus: InstallState | "" = "";
+  private installStatusTimer: ReturnType<typeof setTimeout> | null = null;
+  private installStatusBusy = false;
+  private installStatusPolls = 0;
+  private installStatusSupported = true;
+  private installStatusSawActive = false;
   sessionInfo: SessionInfo | null = null;
   sessionLoaded = false;
   sessions: SessionInfo[] = [];
@@ -659,6 +680,19 @@ export class ControlStore {
 
   get onboardingVisible(): boolean {
     return this.isPrimarySession && !this.onboardingDismissed && !this.leaving;
+  }
+
+  get updateAvailable(): boolean {
+    return computeUpdateAvailable(this.updateStatus);
+  }
+
+  get installProgress(): ReturnType<typeof installProgressInfo> {
+    return installProgressInfo(this.installStatus);
+  }
+
+  get installProgressVisible(): boolean {
+    const info = this.installProgress;
+    return Boolean(info && (info.active || info.failed));
   }
 
   get pairedSession(): SessionInfo | null {
@@ -2801,6 +2835,174 @@ export class ControlStore {
     } finally {
       this.healthBusy = false;
       this.notify();
+    }
+  }
+
+  // ---- updates and first-run progress -------------------------------------
+
+  async loadUpdateStatus(force = false): Promise<void> {
+    if (this.updateUnsupported && !force) return;
+    if (this.updateBusy || this.updatePromise) return;
+    if (this.updateLoaded && !force && this.updateStatus && this.updateStatus.state !== "error") return;
+    const run = (async () => {
+      this.updateBusy = true;
+      this.updateError = "";
+      this.notify();
+      try {
+        const data = await this.api<unknown>("/api/update", { timeoutMs: 12000 });
+        const status = sanitizeUpdateStatus(data);
+        this.updateLoaded = true;
+        if (status) {
+          this.updateStatus = status;
+          this.updateUnsupported = false;
+        } else {
+          this.updateStatus = null;
+          this.updateError = "Update status is not available.";
+        }
+      } catch (error) {
+        const err = error as ApiError;
+        if (err && err.status === 401) return;
+        if (err && (err.status === 404 || err.status === 405 || err.status === 501)) {
+          this.updateUnsupported = true;
+          this.updateStatus = null;
+          this.updateError = "";
+        } else if (!(err && err.name === "AbortError")) {
+          this.updateError = (err && err.message) || "Could not check for updates.";
+        }
+      } finally {
+        this.updateBusy = false;
+        this.notify();
+      }
+    })();
+    this.updatePromise = run;
+    try {
+      await run;
+    } finally {
+      if (this.updatePromise === run) this.updatePromise = null;
+    }
+  }
+
+  async checkForUpdates(): Promise<void> {
+    if (this.updateBusy) return;
+    this.updateBusy = true;
+    this.updateError = "";
+    this.updateNotice = "";
+    this.notify();
+    try {
+      const data = await this.api<unknown>("/api/update/check", { method: "POST", timeoutMs: 12000 });
+      const status = sanitizeUpdateStatus(data);
+      this.updateLoaded = true;
+      if (status) {
+        this.updateStatus = status;
+        this.updateUnsupported = false;
+        this.updateNotice = "Update status refreshed.";
+      } else {
+        this.updateError = "Update status is not available.";
+      }
+    } catch (error) {
+      const err = error as ApiError;
+      if (err && err.status === 401) return;
+      if (err && (err.status === 404 || err.status === 405 || err.status === 501)) {
+        this.updateUnsupported = true;
+        this.updateStatus = null;
+        this.updateError = "";
+      } else if (err && err.name === "AbortError") {
+        this.updateError = "Update check timed out.";
+      } else if (err && err.status === 429) {
+        this.updateNotice = err.message || "Update checks are throttled. Try again shortly.";
+      } else {
+        this.updateError = (err && err.message) || "Could not check for updates.";
+      }
+    } finally {
+      this.updateBusy = false;
+      this.notify();
+    }
+  }
+
+  openUpdateDialog(): void {
+    if (this.updateDialogOpen) return;
+    this.updateDialogOpen = true;
+    this.notify();
+  }
+
+  closeUpdateDialog(): void {
+    if (!this.updateDialogOpen) return;
+    this.updateDialogOpen = false;
+    this.notify();
+  }
+
+  async loadInstallStatus(): Promise<void> {
+    if (this.installStatusBusy || !this.installStatusSupported || this.disposed) return;
+    this.installStatusBusy = true;
+    const previous = this.installStatus;
+    try {
+      const response = await fetch("/api/install-status", {
+        cache: "no-store",
+        credentials: "same-origin",
+      });
+      if (this.disposed) return;
+      if (response.status === 404 || response.status === 405 || response.status === 501) {
+        this.installStatusSupported = false;
+        this.stopInstallStatusPolling();
+        return;
+      }
+      if (!response.ok) {
+        this.stopInstallStatusPolling();
+        return;
+      }
+      const data = (await response.json()) as { state?: unknown; known?: unknown } | null;
+      if (this.disposed) return;
+      if (!data || data.known === false) {
+        this.handleUnknownInstallStatus(previous);
+        return;
+      }
+      const state = parseInstallState(data.state);
+      if (state) {
+        this.installStatus = state;
+        if (state === "ready" || state === "failed") {
+          this.stopInstallStatusPolling();
+          if (state === "ready" && previous !== "ready") {
+            void this.pollState();
+          }
+        } else {
+          this.installStatusSawActive = true;
+          this.installStatusPolls = 0;
+          this.scheduleInstallStatusPoll();
+        }
+        if (previous !== state) this.notify();
+      } else {
+        this.handleUnknownInstallStatus(previous);
+      }
+    } catch {
+      this.stopInstallStatusPolling();
+    } finally {
+      this.installStatusBusy = false;
+    }
+  }
+
+  private handleUnknownInstallStatus(previous: InstallState | ""): void {
+    this.installStatus = "";
+    if (!this.installStatusSawActive && this.installStatusPolls < 10) {
+      this.installStatusPolls += 1;
+      this.scheduleInstallStatusPoll();
+    } else {
+      this.stopInstallStatusPolling();
+    }
+    if (previous !== "") this.notify();
+  }
+
+  private scheduleInstallStatusPoll(): void {
+    if (this.disposed || !this.installStatusSupported || this.installStatusTimer) return;
+    this.installStatusTimer = setTimeout(() => {
+      this.installStatusTimer = null;
+      void this.loadInstallStatus();
+    }, 2000);
+  }
+
+  private stopInstallStatusPolling(): void {
+    if (this.installStatusTimer) {
+      clearTimeout(this.installStatusTimer);
+      this.installStatusTimer = null;
     }
   }
 
@@ -7349,6 +7551,8 @@ export class ControlStore {
     void this.loadSessionInfo();
     void this.pollState();
     void this.loadWebRtcStatus();
+    void this.loadUpdateStatus();
+    void this.loadInstallStatus();
     const interval = setInterval(() => {
       this.tickProgress();
       this.audioWatchdog();
@@ -7369,6 +7573,7 @@ export class ControlStore {
     if (this.trackDelayTimer) clearTimeout(this.trackDelayTimer);
     if (this.loginQRTimer) clearTimeout(this.loginQRTimer);
     this.stopPairingTimers();
+    this.stopInstallStatusPolling();
     if (this.searchTimer) clearTimeout(this.searchTimer);
     if (this.liveSwitchCapTimer) clearTimeout(this.liveSwitchCapTimer);
     if (this.suppressTimer) clearTimeout(this.suppressTimer);

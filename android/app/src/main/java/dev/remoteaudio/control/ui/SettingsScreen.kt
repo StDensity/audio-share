@@ -1,6 +1,7 @@
 package dev.remoteaudio.control.ui
 
 import android.content.Intent
+import android.net.Uri
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -38,11 +39,15 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -56,8 +61,10 @@ import androidx.compose.ui.unit.dp
 import dev.remoteaudio.control.BuildConfig
 import dev.remoteaudio.control.DesktopActivity
 import dev.remoteaudio.control.data.AppUiState
+import dev.remoteaudio.control.data.AppUpdateState
 import dev.remoteaudio.control.data.AuthState
 import dev.remoteaudio.control.data.ControlController
+import dev.remoteaudio.control.data.GitHubReleaseChecker
 import dev.remoteaudio.control.data.PlaybackTransport
 import dev.remoteaudio.control.data.PlaybackTransportPreference
 import dev.remoteaudio.control.data.SessionRole
@@ -68,6 +75,10 @@ import dev.remoteaudio.control.ui.theme.AppColors
 import dev.remoteaudio.control.util.formatChannels
 import dev.remoteaudio.control.util.formatSampleRateHz
 import dev.remoteaudio.control.util.formatUptimeSeconds
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.util.Date
 
 private val Warning = Color(0xFFFFC266)
 
@@ -636,6 +647,68 @@ private fun AccountSettings(ui: AppUiState, controller: ControlController, onSig
 
 @Composable
 private fun AboutSettings(ui: AppUiState) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val preferences = remember(context) {
+        context.getSharedPreferences("remote_audio_updates", android.content.Context.MODE_PRIVATE)
+    }
+    val currentVersion = BuildConfig.VERSION_NAME
+    var updateState by rememberSaveable {
+        mutableStateOf(
+            runCatching {
+                AppUpdateState.valueOf(
+                    preferences.getString("state", AppUpdateState.Unknown.name) ?: AppUpdateState.Unknown.name,
+                )
+            }.getOrDefault(AppUpdateState.Unknown),
+        )
+    }
+    var latestVersion by rememberSaveable { mutableStateOf(preferences.getString("latest_version", null)) }
+    var hasApk by rememberSaveable { mutableStateOf(preferences.getBoolean("has_apk", false)) }
+    var checkedAt by rememberSaveable { mutableStateOf(preferences.getLong("checked_at", 0L)) }
+    var updateError by rememberSaveable { mutableStateOf<String?>(null) }
+    var updateBusy by rememberSaveable { mutableStateOf(false) }
+    var automaticChecks by rememberSaveable {
+        mutableStateOf(preferences.getBoolean("automatic_checks", true))
+    }
+
+    val checkForUpdates: (Boolean) -> Unit = { manual ->
+        val now = System.currentTimeMillis()
+        val dayMillis = 24 * 60 * 60 * 1000L
+        val manualThrottleMillis = 60 * 1000L
+        val lastManual = preferences.getLong("last_manual_check", 0L)
+        if (updateBusy) {
+            Unit
+        } else if (manual && lastManual > 0L && now - lastManual in 0 until manualThrottleMillis) {
+            updateError = "Please wait a minute before checking again."
+        } else if (!manual && checkedAt > 0L && now - checkedAt in 0 until dayMillis) {
+            Unit
+        } else {
+            if (manual) preferences.edit().putLong("last_manual_check", now).apply()
+            updateBusy = true
+            updateError = null
+            scope.launch {
+                val result = withContext(Dispatchers.IO) {
+                    GitHubReleaseChecker().check(currentVersion, System.currentTimeMillis())
+                }
+                updateState = result.state
+                latestVersion = result.latestVersion
+                hasApk = result.apkUrl != null
+                checkedAt = result.checkedAtMs
+                updateError = result.error
+                updateBusy = false
+                preferences.edit()
+                    .putString("state", result.state.name)
+                    .putString("latest_version", result.latestVersion)
+                    .putBoolean("has_apk", result.apkUrl != null)
+                    .putLong("checked_at", result.checkedAtMs)
+                    .apply()
+            }
+        }
+    }
+    LaunchedEffect(automaticChecks) {
+        if (automaticChecks) checkForUpdates(false)
+    }
+
     val serverVersion = ui.health?.version?.takeIf { it.isNotBlank() }
     val serverVersionText = when {
         serverVersion != null -> serverVersion
@@ -648,8 +721,99 @@ private fun AboutSettings(ui: AppUiState) {
             InfoRow("App", "Audio Share")
             InfoRow("Android app version", "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
             InfoRow("Server version", serverVersionText)
+            Spacer(Modifier.height(8.dp))
+            val statusText = when {
+                updateBusy -> "Checking GitHub for updates\u2026"
+                updateError != null -> updateError!!
+                updateState == AppUpdateState.UpdateAvailable ->
+                    "Android update available: ${latestVersion.orEmpty()}"
+                updateState == AppUpdateState.UpToDate ->
+                    "Android app is up to date."
+                updateState == AppUpdateState.NoRelease ->
+                    "No published Android release was found."
+                updateState == AppUpdateState.Unknown ->
+                    "This build does not have a stable release version."
+                else -> "Android update status is unavailable."
+            }
+            Text(
+                statusText,
+                color = if (updateState == AppUpdateState.UpdateAvailable) AppColors.Accent else AppColors.TextSecondary,
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 8.dp),
+            ) {
+                Text(
+                    "Check automatically",
+                    color = AppColors.TextPrimary,
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.weight(1f),
+                )
+                Switch(
+                    checked = automaticChecks,
+                    onCheckedChange = { enabled ->
+                        automaticChecks = enabled
+                        preferences.edit().putBoolean("automatic_checks", enabled).apply()
+                    },
+                )
+            }
+            if (checkedAt > 0L) {
+                Text(
+                    "Last checked ${Date(checkedAt)}",
+                    color = AppColors.TextMuted,
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.padding(top = 4.dp),
+                )
+            }
+            Spacer(Modifier.height(10.dp))
+            OutlinedButton(
+                onClick = { checkForUpdates(true) },
+                enabled = !updateBusy,
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp),
+            ) {
+                Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text(if (updateBusy) "Checking\u2026" else "Check for updates")
+            }
+            val safeTag = latestVersion?.takeIf { Regex("""^v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$""").matches(it) }
+            val releaseUrl = safeTag?.let { "https://github.com/StDensity/audio-share/releases/tag/$it" }
+            val apkUrl = safeTag?.takeIf { hasApk }?.let {
+                "https://github.com/StDensity/audio-share/releases/download/$it/Audio-Share-$it.apk"
+            }
+            if (updateState == AppUpdateState.UpdateAvailable && apkUrl != null) {
+                Button(
+                    onClick = {
+                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(apkUrl)))
+                    },
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 8.dp)
+                        .heightIn(min = 48.dp),
+                ) {
+                    Icon(Icons.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Download Android update")
+                }
+            }
+            if (releaseUrl != null && updateState == AppUpdateState.UpdateAvailable) {
+                TextButton(
+                    onClick = {
+                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(releaseUrl)))
+                    },
+                    modifier = Modifier.align(Alignment.CenterHorizontally),
+                ) {
+                    Text("View release notes")
+                }
+            }
             HintText(
-                "This app has no in-app updater and does not use an external update service. Install a new build to update it.",
+                "Checks read public GitHub release metadata only. Updates are never installed automatically; review and install the signed APK yourself.",
             )
         }
     }

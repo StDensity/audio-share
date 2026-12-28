@@ -95,6 +95,10 @@ type Config struct {
 
 	Audio config.Audio
 
+	// UpdateCheck enables the outbound GitHub release check when the browser
+	// asks for update status. UPDATE_CHECK_ENABLED=false is the opt-out.
+	UpdateCheck bool
+
 	// Production Compose selects Auto. WebRTC uses a single scoped UDP port
 	// and advertises a tailnet IPv4 without STUN/TURN.
 	WebRTC webrtc.Config
@@ -157,6 +161,7 @@ func LoadConfig(getenv func(string) string) (*Config, error) {
 		PairedSessionTTL:       l.duration("CONTROL_PAIRED_TTL", defaultPairedSessionTTL),
 		PairLimit:              l.int("CONTROL_PAIR_RATE", 10),
 		PairExchangeLimit:      l.int("CONTROL_PAIR_EXCHANGE_RATE", 10),
+		UpdateCheck:            l.boolean("UPDATE_CHECK_ENABLED", true),
 
 		// Defaults are filled after origin parsing so Secure cookies can follow an
 		// explicit HTTPS origin while a fresh loopback install works over HTTP.

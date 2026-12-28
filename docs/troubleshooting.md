@@ -26,11 +26,13 @@ downloads to finish. Never publish those logs or the persisted volume.
 
 ## Versions and updates
 
-Web and Android Settings show the current versions and update notices. Check
-manually at any time; automatic checks run at most every 24 hours and can be
-turned off. Release Compose updates with `docker compose up -d --pull always`,
-using `AUDIO_SHARE_VERSION` in `.env` to pin or roll back. A source checkout
-updates with `git pull --ff-only` and `docker compose up -d --build`. See
+Web and Android Settings show the current versions and update notices. Both
+support manual checks; Android also has a **Check automatically** switch, and
+the web server's checks can be disabled with `UPDATE_CHECK_ENABLED=false` in
+`.env`. Automatic checks are cached for up to 24 hours. Release Compose updates
+with `docker compose up -d --pull always`, using `AUDIO_SHARE_VERSION` in `.env`
+to pin or roll back. A source checkout updates with `git pull --ff-only` and
+`docker compose up -d --build`. See
 [updates and backups](configuration.md#updates-and-backups).
 
 ## Sign-in fails

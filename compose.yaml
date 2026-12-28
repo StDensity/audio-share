@@ -204,6 +204,7 @@ services:
       CONTROL_PAIRED_TTL: ${CONTROL_PAIRED_TTL:-720h}
       CONTROL_PAIR_RATE: ${CONTROL_PAIR_RATE:-10}
       CONTROL_PAIR_EXCHANGE_RATE: ${CONTROL_PAIR_EXCHANGE_RATE:-10}
+      UPDATE_CHECK_ENABLED: ${UPDATE_CHECK_ENABLED:-true}
       # Isolated writable credential/session state (never the shared Spotify
       # sockets/bridge volume). Compose seeds the private volume from the
       # control image's /var/lib/audiocontrol directory (uid/gid 2000, mode 0700).

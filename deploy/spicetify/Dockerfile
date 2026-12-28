@@ -53,6 +53,13 @@ RUN go build -trimpath -ldflags "-s -w" -o /out/spotify-bridge ./cmd/spotify-bri
 # ---- runtime base ----------------------------------------------------------
 FROM ${BASE_IMAGE} AS runtime
 
+ARG VERSION=prod
+
+LABEL org.opencontainers.image.title="audio-share-runtime" \
+      org.opencontainers.image.description="Spotify Desktop runtime dependencies and Remote Audio integration" \
+      org.opencontainers.image.licenses="Apache-2.0" \
+      org.opencontainers.image.version="${VERSION}"
+
 ENV DEBIAN_FRONTEND=noninteractive \
     HOME=/home/spike \
     DISPLAY=:99 \

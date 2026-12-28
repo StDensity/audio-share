@@ -27,7 +27,9 @@ at startup. Keep that volume, `.env`, backups and logs private, and never
 publish them. The Docker socket is never mounted, including for update checks.
 
 The release `compose.yaml` pulls the public images rather than building from
-source. Web and Android Settings show versions and update notices; checks read
-the latest stable GitHub Release metadata, automatic checks run at most every
-24 hours and can be turned off, and installs remain manual. Android downloads a
-signed release APK for installation. Update checks do not use a Docker socket.
+source. Web and Android Settings show versions and update notices using public
+stable GitHub Release metadata. Android automatic checks can be disabled in its
+Settings; web server checks can be disabled with `UPDATE_CHECK_ENABLED=false`.
+Both cache automatic checks for up to 24 hours, and installs remain manual.
+Android opens the signed release APK for installation. Update checks do not use
+a Docker socket.

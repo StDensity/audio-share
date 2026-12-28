@@ -132,7 +132,7 @@ test("release workflow is tag-only, gated by CI, and never publishes main automa
   assert.match(workflow, /explicit opt-in/i);
 
   // Linux AMD64 builds from both Dockerfiles with exact version, fresh local
-  // staging tags, and the dirty-runtime guard before any GHCR push.
+  // staging tags, and the version/payload guard before any GHCR push.
   assert.match(workflow, /--platform\s+linux\/amd64/);
   assert.match(workflow, /-f\s+Dockerfile/);
   assert.match(workflow, /--target\s+control/);
@@ -142,7 +142,9 @@ test("release workflow is tag-only, gated by CI, and never publishes main automa
   assert.match(workflow, /--role\s+control/);
   assert.match(workflow, /--role\s+runtime/);
   assert.match(workflow, /docker image rm/);
-  assert.match(workflow, /built-after/);
+  assert.doesNotMatch(workflow, /built-after/);
+  assert.match(read("Dockerfile"), /org\.opencontainers\.image\.version="\$\{VERSION\}"/);
+  assert.match(read("deploy/spicetify/Dockerfile"), /org\.opencontainers\.image\.version="\$\{VERSION\}"/);
 
   // GHCR package names exactly as specified.
   assert.match(workflow, /ghcr\.io\/stdensity\/audio-share-control/);

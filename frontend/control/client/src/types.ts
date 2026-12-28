@@ -418,6 +418,38 @@ export interface ServerHealth {
   ffmpeg?: string;
 }
 
+export type UpdateState =
+  | "disabled"
+  | "unknown"
+  | "update_available"
+  | "up_to_date"
+  | "no_release"
+  | "error";
+
+export interface UpdateStatus {
+  enabled?: boolean;
+  state: UpdateState;
+  currentVersion?: string;
+  latestVersion?: string;
+  releaseUrl?: string;
+  apkName?: string;
+  apkUrl?: string;
+  checkedAt?: string;
+  error?: string;
+  installMethod?: "release-compose" | "source-checkout" | string;
+  updateCommand?: string;
+  updateHint?: string;
+}
+
+export type InstallState =
+  | "preparing"
+  | "spotify"
+  | "spicetify"
+  | "marketplace"
+  | "configuring"
+  | "ready"
+  | "failed";
+
 export interface SessionCapabilities {
   playback?: boolean;
   pairing?: boolean;

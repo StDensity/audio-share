@@ -36,6 +36,15 @@ export function TopBar() {
               <Settings aria-hidden="true" size={16} />
             </MenuItemIcon>
             Settings
+            {store.updateAvailable ? (
+              <span
+                id="menu-settings-dot"
+                className="update-dot"
+                role="status"
+                aria-label="Update available"
+                title="Update available"
+              />
+            ) : null}
           </MenuItem>
           <MenuItem
             id="menu-signout"

@@ -3,28 +3,24 @@
 //
 // Checks:
 //   - the local image exists;
-//   - its Docker Created timestamp is not older than the build start (refuses
-//     stale/pre-existing dirty images that happen to already carry a tag);
-//   - if an OCI version label is present, it matches the exact release version;
+//   - its required OCI version label matches the exact release version;
 //   - the runtime image does not contain baked third-party Spotify/Spicetify
 //     payloads.
 import { execFileSync, spawnSync } from "node:child_process";
 
 function usage() {
   console.error(
-    "Usage: node scripts/check-release-image.mjs --role control|runtime --image REF --built-after EPOCH [--version VERSION]",
+    "Usage: node scripts/check-release-image.mjs --role control|runtime --image REF --version VERSION",
   );
 }
 
 let role;
 let image;
-let builtAfter;
 let version;
 for (let i = 2; i < process.argv.length; i += 1) {
   const arg = process.argv[i];
   if (arg === "--role") role = process.argv[++i];
   else if (arg === "--image") image = process.argv[++i];
-  else if (arg === "--built-after") builtAfter = process.argv[++i];
   else if (arg === "--version") version = process.argv[++i];
   else if (arg === "--help" || arg === "-h") {
     usage();
@@ -49,8 +45,8 @@ if (!image) {
   console.error("--image is required");
   process.exit(2);
 }
-if (!/^\d+$/.test(builtAfter || "")) {
-  console.error("--built-after must be a Unix timestamp in seconds");
+if (!version) {
+  console.error("--version is required");
   process.exit(2);
 }
 
@@ -72,20 +68,9 @@ try {
 }
 if (!info.Id) fail(`image ${image} has no Docker image ID`);
 
-const createdMs = Date.parse(info.Created);
-if (!Number.isFinite(createdMs)) fail(`image ${image} has no valid Created timestamp`);
-const builtAfterSeconds = Number(builtAfter);
-const createdSeconds = Math.floor(createdMs / 1000);
-// Docker timestamps are second precision; permit a 1s clock-rounding window.
-if (createdSeconds < builtAfterSeconds - 1) {
-  fail(
-    `refusing to publish pre-existing image ${image}: created ${info.Created}, build started at epoch ${builtAfterSeconds}`,
-  );
-}
-
 const labels = info.Config?.Labels || {};
 const versionLabel = labels["org.opencontainers.image.version"];
-if (version && versionLabel && versionLabel !== version) {
+if (versionLabel !== version) {
   fail(
     `image ${image} version label ${JSON.stringify(versionLabel)} does not match expected ${JSON.stringify(version)}`,
   );

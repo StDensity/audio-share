@@ -76,6 +76,8 @@ type Server struct {
 	desktopPage       []byte
 	setupPage         *template.Template
 	setup             *setupManager
+	update            *updateChecker
+	installStatusPath string
 
 	// One audio listener at a time plus an event-driven state fan-out.
 	listeners *Manager
@@ -196,6 +198,8 @@ func New(d Deps) (*Server, error) {
 		desktopPage:       desktopPage,
 		setupPage:         setupPage,
 		setup:             setup,
+		update:            newUpdateChecker(d.Version, d.Config.UpdateCheck),
+		installStatusPath: installStatusPath,
 		static: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Cache-Control", "no-store")
 			fileServer.ServeHTTP(w, r)
@@ -257,6 +261,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /healthz", s.handleHealth)
 	mux.HandleFunc("GET /setup", s.handleSetupPage)
 	mux.HandleFunc("POST /api/setup", s.handleSetupComplete)
+	mux.HandleFunc("GET /api/install-status", s.handleInstallStatus)
 	mux.HandleFunc("GET /login", s.handleLoginPage)
 	mux.HandleFunc("POST /api/session", s.handleLogin)
 	mux.HandleFunc("DELETE /api/session", s.handleLogout)
@@ -288,6 +293,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/queue", s.handleQueueAdd)
 	mux.HandleFunc("DELETE /api/queue", s.handleQueueRemove)
 	mux.HandleFunc("POST /api/play-uri", s.handlePlayURI)
+	mux.HandleFunc("GET /api/update", s.handleUpdateStatus)
+	mux.HandleFunc("POST /api/update/check", s.handleUpdateCheck)
 	mux.HandleFunc("GET /api/lifecycle", s.handleLifecycleStatus)
 	mux.HandleFunc("POST /api/lifecycle/start", s.handleLifecycleStart)
 	mux.HandleFunc("POST /api/lifecycle/stop", s.handleLifecycleStop)
