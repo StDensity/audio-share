@@ -18,7 +18,7 @@ ARG VERSION=prod
 # Reproducible React + TypeScript + Vite build. Node is pinned by digest and
 # npm ci uses the committed lockfile; the generated index.html and static assets
 # are copied into the Go build stage so the embedded frontend matches the repo.
-FROM node:22-bookworm-slim@sha256:bb1bfa8eeb0ecbb463fc52f1b689d147b73f53cc57ab6cf0d22eb27504e27070 AS frontend
+FROM node:26-bookworm-slim@sha256:91800df00693b328158b9ed5ed77eb28d63afdba500fed37789eed57dc17e214 AS frontend
 
 WORKDIR /src
 
@@ -29,7 +29,7 @@ COPY frontend/control ./frontend/control
 RUN cd frontend/control/client && npm run build
 
 # ---- build -----------------------------------------------------------------
-FROM golang:1.25-trixie@sha256:2c4c60ef415fbfa5e90300722293bef36c5e63fae17570ce18f580af933dbd73 AS build
+FROM golang:1.27-trixie@sha256:9e90ede802d84ae4c908cea5ebd9751386bd5c925d94e51c45b38844341e4e50 AS build
 
 ENV CGO_ENABLED=0 \
     GOTOOLCHAIN=local \
@@ -56,7 +56,7 @@ RUN go build -trimpath \
 # pipeline (including FFmpeg capture/encode) is exercised with
 # `go test -race ./...`. Race detection needs cgo, so this stage differs from
 # the release build, which stays CGO_ENABLED=0.
-FROM golang:1.25-trixie@sha256:2c4c60ef415fbfa5e90300722293bef36c5e63fae17570ce18f580af933dbd73 AS test
+FROM golang:1.27-trixie@sha256:9e90ede802d84ae4c908cea5ebd9751386bd5c925d94e51c45b38844341e4e50 AS test
 
 ENV CGO_ENABLED=1 \
     GOTOOLCHAIN=local \
@@ -78,7 +78,7 @@ CMD ["go", "test", "-race", "./...", "-count=1"]
 # its shared group (GID 1000) at runtime via compose `group_add`, which is what
 # grants access to the 0660/0640 shared sockets and bridge token. It does not
 # receive the Spotify profile, X11, VNC or CDP.
-FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0 AS control
+FROM debian:trixie-slim@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979 AS control
 
 LABEL org.opencontainers.image.title="remote-audio-control" \
       org.opencontainers.image.description="Now Playing control service for the self-hosted audio streamer" \
