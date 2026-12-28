@@ -86,6 +86,9 @@ deploy/spike/*
 !deploy/spike/status.sh
 !deploy/spike/supervise.sh
 !deploy/spike/verify-cross-uid-mpris.sh
+!deploy/spike/install-runtime.sh
+!deploy/spike/set-install-status.sh
+!deploy/spike/runtime-packages.env
 
 deploy/systemd/*
 !deploy/systemd/remote-audio.service

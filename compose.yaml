@@ -113,6 +113,9 @@ services:
       - spotify-spike-cache:/home/spike/.cache/spotify
       - spotify-spike-config:/home/spike/.config/spotify
       - spotify-spike-data:/home/spike/.local/share/spotify
+      # Dedicated local install volume for pinned Spotify/Spicetify/Marketplace
+      # packages and applied releases. Never mounted into the control service.
+      - spotify-runtime:/var/lib/spotify-runtime
     security_opt:
       - no-new-privileges:true
     cap_drop:
@@ -258,6 +261,10 @@ volumes:
     name: spotify-spike-config
   spotify-spike-data:
     name: spotify-spike-data
+  # Dedicated local runtime release/install cache (reused across restarts and
+  # rollbacks; never shared with the control service).
+  spotify-runtime:
+    name: spotify-runtime
   # Compose-managed private control state (not shared with Spotify/bridge).
   # Fixed name so project renames never orphan sessions/setup state. Older
   # deployments can set CONTROL_STATE_VOLUME to their existing volume name.

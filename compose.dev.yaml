@@ -74,6 +74,7 @@ services:
       - spotify-spike-cache:/home/spike/.cache/spotify
       - spotify-spike-config:/home/spike/.config/spotify
       - spotify-spike-data:/home/spike/.local/share/spotify
+      - spotify-runtime:/var/lib/spotify-runtime
     security_opt:
       - no-new-privileges:true
     cap_drop:
@@ -180,4 +181,5 @@ volumes:
   spotify-spike-cache:
   spotify-spike-config:
   spotify-spike-data:
+  spotify-runtime:
   audiocontrol-state:
