@@ -110,4 +110,20 @@ class ReleaseUpdatesTest {
         )
         assertEquals(AppUpdateState.UpToDate, checker.check("1.0.0").state)
     }
+
+    @Test
+    fun rejectsMalformedReleaseTagsAndInvalidResponses() {
+        server.enqueue(
+            MockResponse().setBody(
+                """{"tag_name":"vv1.0.0","draft":false,"prerelease":false,"assets":[]}""",
+            ),
+        )
+        val malformedTag = checker.check("1.0.0")
+        assertEquals(AppUpdateState.NoRelease, malformedTag.state)
+        assertNull(malformedTag.latestVersion)
+
+        server.enqueue(MockResponse().setBody("not-json"))
+        val invalidResponse = checker.check("1.0.0")
+        assertEquals(AppUpdateState.Error, invalidResponse.state)
+    }
 }

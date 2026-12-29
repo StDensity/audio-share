@@ -666,7 +666,7 @@ private fun AboutSettings(ui: AppUiState) {
     var hasApk by rememberSaveable { mutableStateOf(preferences.getBoolean("has_apk", false)) }
     var checkedAt by rememberSaveable { mutableStateOf(preferences.getLong("checked_at", 0L)) }
     var updateError by rememberSaveable { mutableStateOf<String?>(null) }
-    var updateBusy by rememberSaveable { mutableStateOf(false) }
+    var updateBusy by remember { mutableStateOf(false) }
     var automaticChecks by rememberSaveable {
         mutableStateOf(preferences.getBoolean("automatic_checks", true))
     }

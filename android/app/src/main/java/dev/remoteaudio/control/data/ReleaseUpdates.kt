@@ -153,8 +153,12 @@ class GitHubReleaseChecker(
     }
 
     private fun parseReleaseTag(raw: String): VersionParts? {
-        if (!raw.startsWith("v")) return null
-        return parseVersion(raw.substring(1))
+        val match = RELEASE_TAG.matchEntire(raw) ?: return null
+        return VersionParts(
+            match.groupValues[1].toLongOrNull() ?: return null,
+            match.groupValues[2].toLongOrNull() ?: return null,
+            match.groupValues[3].toLongOrNull() ?: return null,
+        )
     }
 
     private fun compareVersions(left: VersionParts, right: VersionParts): Int {
@@ -186,6 +190,7 @@ class GitHubReleaseChecker(
         const val RELEASES_URL = "https://github.com/StDensity/audio-share/releases"
         const val MAX_RESPONSE_BYTES = 512 * 1024
         val STABLE_VERSION = Regex("""^v?(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$""")
+        val RELEASE_TAG = Regex("""^v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$""")
         val defaultClient = OkHttpClient.Builder()
             .callTimeout(8, TimeUnit.SECONDS)
             .followRedirects(false)
