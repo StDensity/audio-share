@@ -99,6 +99,8 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -594,13 +596,26 @@ private fun TopBar(ui: AppUiState, controller: ControlController, compact: Boole
                 )
             }
         }
-        IconButton(onClick = { controller.openSettings() }) {
-            Icon(
-                Icons.Rounded.Settings,
-                contentDescription = "Settings",
-                tint = AppColors.TextSecondary,
-                modifier = Modifier.size(if (compact) 20.dp else 24.dp),
-            )
+        Box {
+            IconButton(onClick = { controller.openSettings() }) {
+                Icon(
+                    Icons.Rounded.Settings,
+                    contentDescription = "Settings",
+                    tint = AppColors.TextSecondary,
+                    modifier = Modifier.size(if (compact) 20.dp else 24.dp),
+                )
+            }
+            if (ui.updateAvailable) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(top = if (compact) 6.dp else 8.dp, end = if (compact) 6.dp else 8.dp)
+                        .size(9.dp)
+                        .clip(CircleShape)
+                        .background(AppColors.Accent)
+                        .semantics { contentDescription = "Update available" },
+                )
+            }
         }
     }
 }

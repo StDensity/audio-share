@@ -36,12 +36,18 @@ passwords.
 3. Sign in, then use the playback controls. The app does not bundle a server,
    music-service account, or Spotify client.
 
-Open **Settings** to see the app and server versions. You can check for updates
-manually; **Check automatically** controls the once-per-day release check. The
-app reads public latest-release metadata and opens the signed APK download page
-when an update is available; Android installs it manually after you confirm.
-Update checks do not use a Docker socket. See the
-[Android setup guide](../docs/android.md) for QR pairing and Marketplace.
+Open **Settings** to see the app and server versions. The app checks public
+latest-release metadata automatically when it starts or returns to the
+foreground (at most once every 24 hours) and compares both the Android app and
+the connected server against the same trusted stable GitHub release. An
+unobtrusive dot on the Settings button marks an available app or server update,
+and Settings shows independent status for each as well as copyable server
+update instructions for the detected install type. **Check automatically**
+controls the daily background check; manual checks remain available and are
+throttled for one minute. Update checks work even when your server is offline,
+open only trusted GitHub release links for the signed APK, and never install
+anything silently. See the [Android setup guide](../docs/android.md) for QR
+pairing and Marketplace.
 
 Use a trusted TLS endpoint and keep the service on a private network. Avoid
 sharing screenshots or logs that reveal server addresses, tokens, account data,

@@ -189,6 +189,7 @@ data class AppUiState(
     val healthBusy: Boolean = false,
     val healthError: String? = null,
     val healthCheckedAt: Long? = null,
+    val update: UpdateCheckState = UpdateCheckState(),
 
     val home: HomeData? = null,
     val homeStatus: DiscoveryStatus? = null,
@@ -219,6 +220,9 @@ data class AppUiState(
     val activeDetail: DetailPageState? get() = detailStack.lastOrNull()
     val detailOpen: Boolean get() = detailStack.isNotEmpty()
     val isPlaying: Boolean get() = playback == "playing"
+    val appUpdateAvailable: Boolean get() = update.state == "update_available"
+    val serverUpdateAvailable: Boolean get() = update.serverState == "update_available"
+    val updateAvailable: Boolean get() = appUpdateAvailable || serverUpdateAvailable
     val effectiveVolumePercent: Int get() = volumePreview ?: volumePercent
     /** True when the saved preference may use WebRTC (Auto or explicit WebRTC). */
     val webrtcPreferred: Boolean get() = transportPreference.usesWebRtc()
