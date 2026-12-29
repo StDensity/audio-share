@@ -181,6 +181,35 @@ class ApiClientTest {
     }
 
     @Test
+    fun refreshSessionPostsWithCsrfAndStoresRotatedCookies() {
+        loginOk()
+        server.takeRequest(1, TimeUnit.SECONDS)
+        server.enqueue(
+            MockResponse()
+                .setBody("""{"renewed":true,"expiresAt":"2099-01-01T00:00:01Z","renewAfterSeconds":86400}""")
+                .addHeader("Set-Cookie", "ra_control_session=rotated-session; Path=/; HttpOnly; SameSite=Strict")
+                .addHeader("Set-Cookie", "ra_control_csrf=rotated-csrf; Path=/; SameSite=Strict"),
+        )
+
+        val refreshed = client.refreshSession()
+        assertTrue(refreshed.renewed)
+        assertEquals(86400L, refreshed.renewAfterSeconds)
+        val request = server.takeRequest(1, TimeUnit.SECONDS)!!
+        assertEquals("POST", request.method)
+        assertEquals("/api/session/refresh", request.requestUrl?.encodedPath)
+        assertEquals("csrf-value", request.getHeader("X-Control-CSRF"))
+        assertNotNull(request.getHeader("Origin"))
+        assertEquals("{}", request.body.readUtf8())
+        assertTrue(request.getHeader("Cookie")!!.contains("ra_control_session=session-value"))
+
+        assertEquals("rotated-csrf", jar.csrfToken())
+        assertTrue(jar.hasSessionCookie())
+        val header = jar.cookieHeader(server.url("/"))!!
+        assertTrue(header.contains("ra_control_session=rotated-session"))
+        assertTrue(header.contains("ra_control_csrf=rotated-csrf"))
+    }
+
+    @Test
     fun structuredErrorsExposeListenerAndUnauthorizedCallback() {
         loginOk()
         server.takeRequest(1, TimeUnit.SECONDS)

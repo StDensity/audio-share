@@ -19,6 +19,8 @@ browser. You can listen and manage extensions there too.
 2. In the app, enter your HTTPS URL in **Server URL**.
 3. Enter your **Control token** and tap **Sign in**.
 
+Your sign-in is kept in encrypted app storage and slides forward with meaningful app use. Primary and QR-paired sessions both default to 30 days of inactivity, with independent server settings. Usage renews at most once per day (or more often for a shorter configured lifetime), and no session can live more than 365 days from sign-in. Passive playback, background sync, stream heartbeats and live updates do not count as activity. Sign out or revoke the session on the web to end it immediately. The control token itself is not stored by the app.
+
 [Find your control token](installation.md#4-connect-your-phone)
 
 ## 3. Versions and updates

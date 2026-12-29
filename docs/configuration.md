@@ -46,10 +46,21 @@ Replace the example hostname with yours. Include a non-default port in both valu
 | `LIFECYCLE_TOKEN` | Optional legacy override. Leave blank on a fresh Docker install so the shared lifecycle token is generated on first start. |
 | `CONTROL_COOKIE_SECURE` | Empty derives from the origin: Secure for HTTPS and plain for an explicit loopback HTTP origin. |
 | `CONTROL_STATE_FILE` | Absolute path for persistent session/pairing metadata. Compose sets `/var/lib/audiocontrol/sessions.json` in the private `audiocontrol-state` volume. If unset, sessions and pairing revocations are in memory only and reset on restart. |
+| `SESSION_TTL` | Optional primary control-token browser/Android idle session lifetime (default `720h`, 30 days; range `1m`-`8760h`). Shorter explicit values are preserved; renewal runs at most once per day, or every half lifetime when the configured value is shorter. No session can be extended past 365 days from creation. Development Compose exposes this as `DEV_SESSION_TTL`. |
 | `CONTROL_PAIR_TTL` | Optional pairing-code lifetime (default `2m`, range `30s`-`10m`). |
-| `CONTROL_PAIRED_TTL` | Optional paired-device session lifetime (default `720h`, 30 days; range `1h`-`8760h`). |
+| `CONTROL_PAIRED_TTL` | Optional paired-device idle session lifetime, independent of `SESSION_TTL` (default `720h`, 30 days; range `1h`-`8760h`), with the same sliding renewal throttle and 365-day hard cap. |
 | `CONTROL_PAIR_RATE` | Optional pairing-code creation rate limit per minute (default `10`, range `1`-`120`). |
 | `CONTROL_PAIR_EXCHANGE_RATE` | Optional pairing exchange rate limit per minute (default `10`, range `1`-`120`). |
+
+## Login persistence
+
+- A web or Android sign-in with the control token creates a primary session. Its default idle lifetime is 30 days (`SESSION_TTL`, range `1m`-`8760h`), and shorter explicit settings are preserved.
+- A QR-paired Android device creates a separate paired session. It keeps its own 30-day default and independent `CONTROL_PAIRED_TTL` setting; the two lifetimes renew independently.
+- Meaningful user activity in the web UI or Android app slides the matching session's expiry forward. Renewal is throttled to once per day per active session, or once per half lifetime for shorter settings, and is capped at 365 days from the session's creation. Passive polling, live-update/SSE connections, stream heartbeats, playback progress and unattended background work never renew a session.
+- A renewal refreshes both the signed session cookie and the CSRF cookie. A copied cookie from before the renewal cannot extend or refresh the session; concurrent tabs/requests already using the previous cookie can still finish normally until its own signed expiry. Expired sessions are never revived and must sign in again.
+- Sessions created before sliding renewal keep their current expiry while idle, then adopt sliding renewal on their next meaningful activity. Accessing `/api/state` or streaming does not itself renew them.
+- Neither browser nor Android session storage contains the control token itself; the server persists only non-secret session metadata. Signing out or revoking a session ends it immediately. Changing `CONTROL_TOKEN` invalidates existing signed cookies, and running without a persisted `CONTROL_STATE_FILE` discards server-side sessions on restart.
+- Browser cookies persist across restarts until expiry unless you sign out, clear site data, use a private/incognito window, or access a different origin. Android stores its session cookies in encrypted app storage; uninstalling or clearing app data, or restoring a backup without the Android Keystore key, also requires signing in again. Keep `CONTROL_COOKIE_SECURE` aligned with the HTTPS origin so the cookies are sent.
 
 ## Updates and backups
 
@@ -127,7 +138,7 @@ docker inspect "$(docker compose ps -q control)" --format '{{range .Mounts}}{{if
 
 1. Record the printed volume name. If the command fails or prints nothing, check the old deployment before continuing.
 2. Run `docker compose down` from the old checkout. Keep all volumes. If you use a runtime overlay, include it in the Compose command.
-3. Set `CONTROL_STATE_VOLUME` in your existing `.env` to the exact name you recorded. This reuses the volume containing your sessions, paired devices and setup state.
+3. Set `CONTROL_STATE_VOLUME` in your existing `.env` to the exact name you recorded. This reuses the volume containing your sessions, paired devices and setup state. Existing sessions keep their current expiry while idle and adopt sliding renewal on their next meaningful activity; expired sessions still require signing in again.
 4. Update with the command for your install: release Compose uses `docker compose up -d --pull always`, and a source checkout uses `docker compose up -d --build`. The Spotify profile volumes keep their existing names.
 
 [Quick start](installation.md) · [All guides](README.md)

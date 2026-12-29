@@ -229,6 +229,14 @@ class ApiClient(
         }
     }
 
+    /**
+     * Slides the server-managed session after explicit user activity. The
+     * server decides whether the daily (or shorter-TTL) renewal is due and may
+     * rotate both the signed session cookie and CSRF cookie in the response.
+     */
+    fun refreshSession(): SessionRefreshResponse =
+        executeJson(sendJson("/api/session/refresh", "POST", "{}"))
+
     // ---- QR pairing ---------------------------------------------------------
 
     /**

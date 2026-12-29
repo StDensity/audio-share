@@ -41,6 +41,7 @@ test("renders a clean portable release Compose file from the tracked template", 
   assert.match(result.rendered, /# Start or upgrade with: docker compose up -d --pull always/);
   assert.match(result.rendered, /Pin both images by setting AUDIO_SHARE_VERSION=vX\.Y\.Z in \.env/);
   // Unrelated services and volumes from the template are preserved.
+  assert.match(result.rendered, /^\s*SESSION_TTL: \$\{SESSION_TTL:-720h\}$/m);
   assert.match(result.rendered, /^  shared-init:$/m);
   assert.match(result.rendered, /image: debian:/);
   assert.match(result.rendered, /^volumes:$/m);

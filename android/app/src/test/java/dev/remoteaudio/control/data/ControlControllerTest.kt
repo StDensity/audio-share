@@ -218,6 +218,7 @@ class ControlControllerTest {
         listener: ListenerInfo = ListenerInfo(state = "none"),
         audio: AudioPayload? = null,
         lifecycle: LifecycleStatus = LifecycleStatus(state = "ready"),
+        sessionRenewAfterSeconds: Long? = null,
     ) = StatePayload(
         available = true,
         connection = "connected",
@@ -244,6 +245,7 @@ class ControlControllerTest {
         intentVersion = intent?.version,
         audio = audio,
         sessionAuthenticated = true,
+        sessionRenewAfterSeconds = sessionRenewAfterSeconds,
         trackKey = "spotify:track:abc",
     )
 
@@ -4139,5 +4141,73 @@ class ControlControllerTest {
         assertTrue(confirmedBAfter.filled)
         assertTrue(confirmedBAfter.actionable)
         assertEquals("Unlike", confirmedBAfter.label)
+    }
+
+    @Test
+    fun userActivitySlidesSessionOnlyOncePerDayAndUsesServerSchedule() = runTest {
+        val controller = newController(backgroundScope)
+        login(controller)
+        server.takeRequest(1, TimeUnit.SECONDS) // login
+        controller.showTab(MainTab.Search)
+        controller.ingestState(state(sessionRenewAfterSeconds = 86_400L))
+
+        // Passive state ingestion and user input before the daily window do not
+        // contact the renewal endpoint.
+        nowMs += 86_400_000L - 1_000L
+        controller.ingestState(state(sessionRenewAfterSeconds = 1L))
+        controller.noteUserActivity()
+        assertNull(server.takeRequest(150, TimeUnit.MILLISECONDS))
+
+        // Exactly at the daily boundary, user activity renews via the existing
+        // authenticated session with the CSRF header.
+        nowMs += 1_000L
+        enqueueJson("""{"renewed":true,"expiresAt":"2027-01-01T00:00:00Z","renewAfterSeconds":86400}""")
+        controller.noteUserActivity()
+        val refresh = server.takeRequest(1, TimeUnit.SECONDS)!!
+        assertEquals("POST", refresh.method)
+        assertEquals("/api/session/refresh", refresh.requestUrl?.encodedPath)
+        assertEquals("csrf-value", refresh.getHeader("X-Control-CSRF"))
+        assertNotNull(refresh.getHeader("Origin"))
+        assertTrue(refresh.getHeader("Cookie")!!.contains("ra_control_session=session-value"))
+
+        // A second interaction on the same day does not renew again.
+        controller.noteUserActivity()
+        assertNull(server.takeRequest(150, TimeUnit.MILLISECONDS))
+
+        // A shorter server-provided renewal window is honored on the next window.
+        nowMs += 86_400_000L
+        enqueueJson("""{"renewed":false,"renewAfterSeconds":30}""")
+        controller.noteUserActivity()
+        assertEquals("/api/session/refresh", server.takeRequest(1, TimeUnit.SECONDS)!!.requestUrl?.encodedPath)
+        nowMs += 29_000L
+        controller.noteUserActivity()
+        assertNull(server.takeRequest(150, TimeUnit.MILLISECONDS))
+        nowMs += 1_000L
+        enqueueJson("""{"renewed":true,"renewAfterSeconds":86400}""")
+        controller.noteUserActivity()
+        assertEquals("/api/session/refresh", server.takeRequest(1, TimeUnit.SECONDS)!!.requestUrl?.encodedPath)
+    }
+
+    @Test
+    fun passiveSyncAndSseNeverRenewSession() = runTest {
+        val controller = newController(backgroundScope)
+        login(controller)
+        server.takeRequest(1, TimeUnit.SECONDS) // login
+        controller.showTab(MainTab.Search)
+        controller.ingestState(state(sessionRenewAfterSeconds = 30L))
+
+        // Even when the schedule is due, only explicit user activity renews.
+        nowMs += 30_000L
+        controller.ingestState(state(sessionRenewAfterSeconds = 0L))
+        enqueueJson(AppJson.encodeToString(StatePayload.serializer(), state(sessionRenewAfterSeconds = 0L)))
+        controller.refreshState()
+        val stateRequest = server.takeRequest(1, TimeUnit.SECONDS)!!
+        assertEquals("/api/state", stateRequest.requestUrl?.encodedPath)
+        assertNull(server.takeRequest(150, TimeUnit.MILLISECONDS))
+
+        // The next explicit user action triggers one renewal request.
+        enqueueJson("""{"renewed":true,"renewAfterSeconds":86400}""")
+        controller.noteUserActivity()
+        assertEquals("/api/session/refresh", server.takeRequest(1, TimeUnit.SECONDS)!!.requestUrl?.encodedPath)
     }
 }

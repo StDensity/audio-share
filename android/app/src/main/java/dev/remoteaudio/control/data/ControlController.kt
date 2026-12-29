@@ -145,6 +145,10 @@ class ControlController(
     @Volatile
     private var sessionEpoch: Long = 0L
     private var sseInitialStatePending: Boolean = false
+    private var sessionRenewAfterAt: Long? = null
+    private var sessionRenewalJob: Job? = null
+    private var sessionRenewalInFlight: Boolean = false
+    private var sessionRenewalGeneration: Long = 0L
     private var artistLookupJob: Job? = null
     private val resolvedArtists = mutableMapOf<String, DiscoveryArtist>()
 
@@ -254,6 +258,51 @@ class ControlController(
             }
         }
         if (autoSync) maybeAutoCheckUpdates()
+    }
+
+    /**
+     * Called from real user interaction (Activity.onUserInteraction, widget
+     * actions, and explicit user commands). Never called by polling, SSE,
+     * stream heartbeats or background recovery. The server remains authoritative
+     * about the once-per-day (or shorter TTL) renewal window.
+     */
+    fun noteUserActivity() {
+        if (_ui.value.auth != AuthState.Main) return
+        val dueAt = sessionRenewAfterAt ?: return
+        if (clock() < dueAt) return
+        if (sessionRenewalInFlight) return
+        val client = api ?: return
+        val generation = ++sessionRenewalGeneration
+        sessionRenewalInFlight = true
+        val job = scope.launch {
+            try {
+                val data = withContext(ioDispatcher) { client.refreshSession() }
+                data.renewAfterSeconds?.let { seconds ->
+                    sessionRenewAfterAt = clock() + max(0L, seconds) * 1000L
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: ApiException) {
+                if (e.status == 404 || e.status == 405) {
+                    // Older servers without sliding renewal keep fixed sessions.
+                    sessionRenewAfterAt = null
+                }
+                // 401 is handled by ApiClient's onUnauthorized; transient
+                // failures remain due and retry only on the next user action.
+            } catch (_: Exception) {
+                // Keep the schedule due; never retry from a passive loop.
+            } finally {
+                if (sessionRenewalGeneration == generation) {
+                    sessionRenewalInFlight = false
+                    sessionRenewalJob = null
+                }
+            }
+        }
+        sessionRenewalJob = job
+        if (job.isCompleted && sessionRenewalGeneration == generation) {
+            sessionRenewalInFlight = false
+            sessionRenewalJob = null
+        }
     }
 
     private fun loadPersistedQuickState() {
@@ -656,6 +705,7 @@ class ControlController(
         latencyHintMs = 0L
         frozenPositionMs = null
         lastWarning = ""
+        sessionRenewAfterAt = null
         lastLifecycleErrorShown = ""
         volumePreview = null
         volumeTarget = null
@@ -775,6 +825,9 @@ class ControlController(
         lyricsRequestSeq += 1L
         sseReconnectJob?.cancel(); sseReconnectJob = null
         syncJob?.cancel(); syncJob = null
+        sessionRenewalGeneration += 1L
+        sessionRenewalJob?.cancel(); sessionRenewalJob = null
+        sessionRenewalInFlight = false
         refreshJob?.cancel(); refreshJob = null
         startupJob?.cancel(); startupJob = null
         startupSequence += 1
@@ -926,6 +979,7 @@ class ControlController(
 
     /** Complete the pull gesture once both playback and the requested list have settled. */
     fun refreshCurrent(): Job {
+        noteUserActivity()
         val ui = _ui.value
         val listJob = when (ui.activeTab) {
             MainTab.Home -> { loadHome(true); homeJob }
@@ -1278,6 +1332,9 @@ class ControlController(
     }
 
     private fun applyState(data: StatePayload, allowPlaybackEffects: Boolean = true) {
+        data.sessionRenewAfterSeconds?.let { seconds ->
+            sessionRenewAfterAt = clock() + max(0L, seconds) * 1000L
+        }
         lastServerState = data
         val wasPlaying = _statePlayingBefore()
         val playback = resolvePlayback(data)
@@ -1694,6 +1751,7 @@ class ControlController(
     }
 
     fun togglePlay() {
+        noteUserActivity()
         if (busy || lifecycleBusy) return
         val s = _ui.value.state ?: return
         val lifecycleState = s.lifecycle?.state ?: "unavailable"
@@ -1949,9 +2007,15 @@ class ControlController(
         }
     }
 
-    fun nextTrack() = sendMutation("Next") { it.next() }
+    fun nextTrack(): Boolean {
+        noteUserActivity()
+        return sendMutation("Next") { it.next() }
+    }
 
-    fun previousTrack() = sendMutation("Previous") { it.previous() }
+    fun previousTrack(): Boolean {
+        noteUserActivity()
+        return sendMutation("Previous") { it.previous() }
+    }
 
     // ---- track favorites ----------------------------------------------------
 
@@ -2086,6 +2150,7 @@ class ControlController(
         expectedUri: String? = null,
         expectedLiked: Boolean? = null,
     ): Boolean {
+        noteUserActivity()
         val ui = _ui.value
         if (ui.auth != AuthState.Main) return false
         val currentUri = spotifyTrackUri(ui.displayedTrack ?: ui.state?.track) ?: return false
@@ -2463,6 +2528,7 @@ class ControlController(
      * never sends a command.
      */
     fun cycleRepeat(expectedMode: String? = null): Boolean {
+        noteUserActivity()
         val ui = _ui.value
         if (ui.auth != AuthState.Main || busy) return false
         ui.state ?: return false
@@ -2480,6 +2546,7 @@ class ControlController(
 
     /** Sets a specific Spotify repeat mode when the player supports mutations. */
     fun setRepeatMode(mode: String): Boolean {
+        noteUserActivity()
         if (mode !in REPEAT_MODES) return false
         val ui = _ui.value
         if (ui.auth != AuthState.Main || busy) return false
@@ -2504,6 +2571,7 @@ class ControlController(
     ): Boolean {
         val ui = _ui.value
         if (ui.auth != AuthState.Main) return false
+        noteUserActivity()
         return when (action) {
             WidgetAction.PLAY_PAUSE -> {
                 if (expectedTrackKey == null || expectedPlaying == null) return false
@@ -2534,6 +2602,7 @@ class ControlController(
     }
 
     fun seekTo(positionMs: Long) {
+        noteUserActivity()
         if (_ui.value.busy) return
         val duration = durationOf(_ui.value.state)
         var target = max(0L, positionMs)
@@ -2576,6 +2645,7 @@ class ControlController(
     }
 
     fun commitVolume(percent: Int) {
+        noteUserActivity()
         val clamped = percent.coerceIn(0, 100)
         volumeTarget = clamped
         volumePreview = clamped
@@ -2616,6 +2686,7 @@ class ControlController(
     }
 
     fun toggleMute() {
+        noteUserActivity()
         val current = _ui.value.effectiveVolumePercent
         if (current > 0) {
             lastVolumePercent = current
@@ -2626,6 +2697,7 @@ class ControlController(
     }
 
     fun startSpotify() {
+        noteUserActivity()
         if (lifecycleBusy) return
         lifecycleBusy = true
         _ui.update { it.copy(lifecycleBusy = true) }
@@ -2645,6 +2717,7 @@ class ControlController(
     }
 
     fun stopSpotify() {
+        noteUserActivity()
         if (_ui.value.sessionRole != SessionRole.Primary) {
             showBanner("Stopping Spotify requires the primary control session.", isError = true)
             return
@@ -4834,6 +4907,7 @@ class ControlController(
     /** Explicit Reload/Retry for a failed or stalled launch/connect startup. */
     fun retrySpotifyStartup() {
         if (_ui.value.auth != AuthState.Main) return
+        noteUserActivity()
         ensureSpotifyOnForeground(restart = true)
     }
 
@@ -5132,6 +5206,7 @@ class ControlController(
     }
 
     fun playUri(uri: String) {
+        noteUserActivity()
         val target = uri.trim()
         if (target.isEmpty() || busy) return
         if (playUriJob?.isActive == true) return
@@ -5201,6 +5276,7 @@ class ControlController(
     }
 
     fun addToQueue(uri: String) {
+        noteUserActivity()
         if (uri.isBlank()) return
         scope.launch {
             try {
@@ -5217,6 +5293,7 @@ class ControlController(
     }
 
     fun removeFromQueue(uri: String, queueUid: String? = null) {
+        noteUserActivity()
         if (uri.isBlank()) return
         if (queueUid.isNullOrBlank() && _ui.value.queue?.queue.orEmpty().count { it.uri == uri } > 1) {
             showBanner("Refreshing the queue so one copy can be removed safely.", isError = false)
@@ -5239,6 +5316,7 @@ class ControlController(
 
     /** Remove every item in the "Queued" list one by one, targeting its unique queue id when available. */
     fun clearQueue() {
+        noteUserActivity()
         if (queueClearJob?.isActive == true || _ui.value.queueClearing || busy) return
         val queued = _ui.value.queue?.queue.orEmpty()
             .mapNotNull { track -> track.uri?.takeIf { it.isNotBlank() }?.let { it to track.queueUid } }

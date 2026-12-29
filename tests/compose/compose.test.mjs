@@ -57,6 +57,17 @@ test("compose.yaml builds local prod images with loopback-only control", () => {
   assert.doesNotMatch(compose, /^\s*external:\s*true/m);
 });
 
+test("both stacks expose primary SESSION_TTL without changing paired controls", () => {
+  const prod = read("compose.yaml");
+  assert.match(prod, /^\s*SESSION_TTL: \$\{SESSION_TTL:-720h\}$/m);
+  assert.match(prod, /^\s*CONTROL_PAIRED_TTL: \$\{CONTROL_PAIRED_TTL:-720h\}$/m);
+  assert.match(read(".env.example"), /^SESSION_TTL=720h$/m);
+
+  const dev = read("compose.dev.yaml");
+  assert.match(dev, /^\s*SESSION_TTL: \$\{DEV_SESSION_TTL:-720h\}$/m);
+  assert.match(dev, /^\s*CONTROL_PAIRED_TTL: \$\{DEV_CONTROL_PAIRED_TTL:-720h\}$/m);
+});
+
 test("compose WebRTC Auto publishes UDP only on the scoped host IP", () => {
   const compose = read("compose.yaml");
   // Fixed host UDP 50123 is only selected when WEBRTC_HOST_IP is set; the

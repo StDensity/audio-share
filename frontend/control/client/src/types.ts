@@ -81,6 +81,8 @@ export interface StatePayload {
   intentVersion?: number;
   audio?: AudioPayload;
   sessionAuthenticated?: boolean;
+  /** Seconds until the server will accept the next user-activity renewal. */
+  sessionRenewAfterSeconds?: number;
   trackKey?: string;
 }
 
@@ -467,6 +469,7 @@ export interface SessionInfo {
   createdAt?: string;
   lastUsedAt?: string;
   expiresAt?: string;
+  renewAfterSeconds?: number;
   current?: boolean;
   capabilities?: SessionCapabilities;
 }

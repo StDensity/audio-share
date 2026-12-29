@@ -27,17 +27,22 @@ const (
 	sessionRolePrimary = "primary"
 	sessionRolePaired  = "paired"
 
-	defaultPairGrantTTL      = 2 * time.Minute
-	defaultPairedSessionTTL  = 30 * 24 * time.Hour
-	maxPairedSessions        = 32
-	maxOutstandingPairGrants = 128
-	pairGrantBytes           = 20 // 160 bits, encoded as 32 base32 characters
-	pairGrantIDBytes         = 12
-	pairGrantRetention       = 10 * time.Minute
-	maxSessionLabelRunes     = 48
-	maxCredentialStateBytes  = 1 << 20
-	credentialStateVersion   = 1
-	credentialDirPermissions = 0o700
+	defaultPairGrantTTL       = 2 * time.Minute
+	defaultPrimarySessionTTL  = 30 * 24 * time.Hour
+	minPrimarySessionTTL      = time.Minute
+	maxPrimarySessionTTL      = 365 * 24 * time.Hour
+	defaultPairedSessionTTL   = 30 * 24 * time.Hour
+	maxSessionLifetime        = 365 * 24 * time.Hour
+	maxSessionRenewalInterval = 24 * time.Hour
+	maxPairedSessions         = 32
+	maxOutstandingPairGrants  = 128
+	pairGrantBytes            = 20 // 160 bits, encoded as 32 base32 characters
+	pairGrantIDBytes          = 12
+	pairGrantRetention        = 10 * time.Minute
+	maxSessionLabelRunes      = 48
+	maxCredentialStateBytes   = 1 << 20
+	credentialStateVersion    = 1
+	credentialDirPermissions  = 0o700
 )
 
 var (
@@ -55,8 +60,55 @@ type sessionRecord struct {
 	Label      string    `json:"label"`
 	CreatedAt  time.Time `json:"createdAt"`
 	LastUsedAt time.Time `json:"lastUsedAt"`
+	RenewedAt  time.Time `json:"renewedAt,omitempty"`
 	ExpiresAt  time.Time `json:"expiresAt"`
 }
+
+// sessionRenewalInterval bounds how often an active session may be extended:
+// normally once per day, and at most half the configured idle TTL so shorter
+// explicit lifetime settings still renew before they expire.
+func sessionRenewalInterval(ttl time.Duration) time.Duration {
+	if ttl <= 0 {
+		return 0
+	}
+	interval := ttl / 2
+	if interval > maxSessionRenewalInterval {
+		return maxSessionRenewalInterval
+	}
+	return interval
+}
+
+func sessionExpiry(createdAt, now time.Time, ttl time.Duration) time.Time {
+	expires := now.Add(ttl)
+	if hardCap := createdAt.Add(maxSessionLifetime); expires.After(hardCap) {
+		expires = hardCap
+	}
+	return expires
+}
+
+// sessionRenewAfterSeconds reports how long until the next meaningful-activity
+// renewal is eligible. Zero means a renewal is due now (including legacy
+// sessions created before sliding renewal was introduced).
+func sessionRenewAfterSeconds(record sessionRecord, ttl time.Duration, now time.Time) int64 {
+	if ttl <= 0 || record.RenewedAt.IsZero() {
+		return 0
+	}
+	dueAt := record.RenewedAt.Add(sessionRenewalInterval(ttl))
+	if !dueAt.After(now) {
+		return 0
+	}
+	remaining := dueAt.Sub(now)
+	seconds := int64(remaining / time.Second)
+	if remaining%time.Second != 0 {
+		seconds++
+	}
+	if seconds < 1 {
+		seconds = 1
+	}
+	return seconds
+}
+
+var errSessionInactive = errors.New("session is not active")
 
 type pairGrant struct {
 	ID         string
@@ -134,6 +186,13 @@ func (s *sessionStore) load() error {
 		if record.Role != sessionRolePrimary && record.Role != sessionRolePaired {
 			return fmt.Errorf("credential state %q contains an invalid session role", s.path)
 		}
+		if record.CreatedAt.IsZero() {
+			record.CreatedAt = now
+		}
+		if hardCap := record.CreatedAt.Add(maxSessionLifetime); record.ExpiresAt.After(hardCap) {
+			record.ExpiresAt = hardCap
+			changed = true
+		}
 		if !record.ExpiresAt.After(now) {
 			changed = true
 			continue
@@ -142,9 +201,6 @@ func (s *sessionStore) load() error {
 			return fmt.Errorf("credential state %q contains a duplicate session id", s.path)
 		}
 		record.Label = sanitizeSessionLabel(record.Label, record.Role)
-		if record.CreatedAt.IsZero() {
-			record.CreatedAt = now
-		}
 		if record.LastUsedAt.IsZero() {
 			record.LastUsedAt = record.CreatedAt
 		}
@@ -246,7 +302,8 @@ func (s *sessionStore) createSessionLocked(role, label string, ttl time.Duration
 		Label:      sanitizeSessionLabel(label, role),
 		CreatedAt:  now,
 		LastUsedAt: now,
-		ExpiresAt:  now.Add(ttl),
+		RenewedAt:  now,
+		ExpiresAt:  sessionExpiry(now, now, ttl),
 	}
 	s.sessions[id] = record
 	return record, nil
@@ -288,6 +345,60 @@ func (s *sessionStore) validate(id string, now time.Time) (sessionRecord, bool) 
 	}
 	record.LastUsedAt = now
 	return *record, true
+}
+
+// renew extends an active session by the configured idle TTL on meaningful
+// user activity, capped at 365 days from creation and throttled to once per
+// day (half the TTL for shorter settings). It only accepts the cookie whose
+// signed expiry matches the current server-side session, so a stale stolen
+// cookie can never extend or refresh the session. sign, when non-nil, is run
+// before committing so a failed cookie signature cannot leave an extended
+// record without a matching cookie.
+func (s *sessionStore) renew(id string, cookieExpiresAt time.Time, ttl time.Duration, sign func(sessionRecord) error) (sessionRecord, bool, error) {
+	if !validSessionID(id) || ttl <= 0 {
+		return sessionRecord{}, false, errSessionInactive
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	now := s.now()
+	record, ok := s.sessions[id]
+	if !ok {
+		return sessionRecord{}, false, errSessionInactive
+	}
+	if !record.ExpiresAt.After(now) {
+		delete(s.sessions, id)
+		_ = s.persistLocked()
+		return sessionRecord{}, false, errSessionInactive
+	}
+	record.LastUsedAt = now
+	if cookieExpiresAt.Unix() != record.ExpiresAt.Unix() {
+		// A stale cookie from before a previous renewal may still authenticate
+		// until its own signed expiry, but it cannot extend the session.
+		return *record, false, nil
+	}
+	if !record.RenewedAt.IsZero() && now.Before(record.RenewedAt.Add(sessionRenewalInterval(ttl))) {
+		return *record, false, nil
+	}
+	previous := *record
+	updated := previous
+	updated.LastUsedAt = now
+	updated.RenewedAt = now
+	updated.ExpiresAt = sessionExpiry(updated.CreatedAt, now, ttl)
+	renewed := updated.ExpiresAt.After(previous.ExpiresAt)
+	if !renewed {
+		updated.ExpiresAt = previous.ExpiresAt
+	}
+	if renewed && sign != nil {
+		if err := sign(updated); err != nil {
+			return sessionRecord{}, false, err
+		}
+	}
+	*record = updated
+	if err := s.persistLocked(); err != nil {
+		*record = previous
+		return sessionRecord{}, false, err
+	}
+	return updated, renewed, nil
 }
 
 func (s *sessionStore) revoke(id string) (bool, error) {

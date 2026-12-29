@@ -19,14 +19,15 @@ type sessionCapabilities struct {
 }
 
 type sessionPayload struct {
-	ID           string              `json:"id"`
-	Role         string              `json:"role"`
-	Label        string              `json:"label"`
-	CreatedAt    time.Time           `json:"createdAt"`
-	LastUsedAt   time.Time           `json:"lastUsedAt,omitempty"`
-	ExpiresAt    time.Time           `json:"expiresAt"`
-	Current      bool                `json:"current,omitempty"`
-	Capabilities sessionCapabilities `json:"capabilities"`
+	ID                string              `json:"id"`
+	Role              string              `json:"role"`
+	Label             string              `json:"label"`
+	CreatedAt         time.Time           `json:"createdAt"`
+	LastUsedAt        time.Time           `json:"lastUsedAt,omitempty"`
+	ExpiresAt         time.Time           `json:"expiresAt"`
+	RenewAfterSeconds *int64              `json:"renewAfterSeconds,omitempty"`
+	Current           bool                `json:"current,omitempty"`
+	Capabilities      sessionCapabilities `json:"capabilities"`
 }
 
 func sessionCapabilitiesFor(role string) sessionCapabilities {
@@ -96,6 +97,18 @@ func (s *Server) revokeSessionArtifacts(sessionID string) {
 	s.revokeDesktopForSessionID(sessionID)
 }
 
+func (s *Server) sessionTTLForRole(role string) time.Duration {
+	if role == sessionRolePaired {
+		return s.cfg.PairedSessionTTL
+	}
+	return s.cfg.SessionTTL
+}
+
+func sessionRenewAfterPtr(record sessionRecord, ttl time.Duration, now time.Time) *int64 {
+	seconds := sessionRenewAfterSeconds(record, ttl, now)
+	return &seconds
+}
+
 func (s *Server) handleSessionInfo(w http.ResponseWriter, r *http.Request) {
 	principal, ok := s.requireSession(w, r)
 	if !ok {
@@ -107,7 +120,61 @@ func (s *Server) handleSessionInfo(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.auth.ensureCSRFCookie(w, r, principal.CSRF, principal.Expires)
-	writeJSON(w, http.StatusOK, sessionPayloadFor(record, true))
+	payload := sessionPayloadFor(record, true)
+	payload.RenewAfterSeconds = sessionRenewAfterPtr(record, s.sessionTTLForRole(record.Role), s.auth.now())
+	writeJSON(w, http.StatusOK, payload)
+}
+
+// handleSessionRefresh slides a session on explicit, user-initiated activity.
+// Passive polling, streaming, SSE and background work never call this route.
+// The response is idempotent: a request before the daily (or half-TTL) renewal
+// window, or with a signed cookie from before an earlier renewal, returns the
+// current schedule without extending the session or issuing a new cookie.
+func (s *Server) handleSessionRefresh(w http.ResponseWriter, r *http.Request) {
+	principal, ok := s.auth.authenticate(r)
+	if !ok {
+		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "authentication required"})
+		return
+	}
+	if !s.sameOrigin(r) {
+		writeJSON(w, http.StatusForbidden, map[string]string{"error": "cross-origin request rejected"})
+		return
+	}
+	if !s.auth.csrfMatches(principal.CSRF, r.Header.Get("X-Control-CSRF")) {
+		writeJSON(w, http.StatusForbidden, map[string]string{"error": "csrf validation failed"})
+		return
+	}
+	ttl := s.sessionTTLForRole(principal.Role)
+	var (
+		session string
+		csrf    string
+		expires time.Time
+	)
+	record, renewed, err := s.auth.sessions.renew(principal.SessionID, principal.CookieExpires, ttl, func(next sessionRecord) error {
+		csrf = principal.CSRF
+		session, expires = s.auth.cookieForRecordWithCSRF(next, csrf)
+		return nil
+	})
+	if errors.Is(err, errSessionInactive) {
+		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "authentication required"})
+		return
+	}
+	if err != nil {
+		s.log.Warn("could not renew session", "error", err)
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "session renewal could not be saved; retry the request"})
+		return
+	}
+	if renewed {
+		s.auth.setCookies(w, session, csrf, expires)
+	}
+	payload := map[string]any{
+		"renewed":           renewed,
+		"renewAfterSeconds": sessionRenewAfterSeconds(record, ttl, s.auth.now()),
+	}
+	if renewed {
+		payload["expiresAt"] = record.ExpiresAt.UTC()
+	}
+	writeJSON(w, http.StatusOK, payload)
 }
 
 func (s *Server) handleSessionsList(w http.ResponseWriter, r *http.Request) {
@@ -333,5 +400,7 @@ func (s *Server) handlePairExchange(w http.ResponseWriter, r *http.Request) {
 	}
 	s.auth.setCookies(w, session, csrf, expires)
 	s.log.Info("paired device credential issued", "remote", ip, "expiresAt", expires.UTC().Format(time.RFC3339))
-	writeJSON(w, http.StatusOK, sessionPayloadFor(record, true))
+	payload := sessionPayloadFor(record, true)
+	payload.RenewAfterSeconds = sessionRenewAfterPtr(record, s.cfg.PairedSessionTTL, s.auth.now())
+	writeJSON(w, http.StatusOK, payload)
 }

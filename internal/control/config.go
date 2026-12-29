@@ -128,7 +128,7 @@ func LoadConfig(getenv func(string) string) (*Config, error) {
 		Env:                strings.ToLower(strings.TrimSpace(l.str("APP_ENV", config.EnvDevelopment))),
 		LogLevel:           strings.ToLower(strings.TrimSpace(l.str("LOG_LEVEL", "info"))),
 		Token:              strings.TrimSpace(l.str("CONTROL_TOKEN", "")),
-		SessionTTL:         l.duration("SESSION_TTL", 12*time.Hour),
+		SessionTTL:         l.duration("SESSION_TTL", defaultPrimarySessionTTL),
 		ShutdownTimeout:    l.duration("SHUTDOWN_TIMEOUT", 10*time.Second),
 		MaxClients:         l.int("MAX_CLIENTS", 4),
 		WriteTimeout:       l.duration("WRITE_TIMEOUT", 10*time.Second),
@@ -418,8 +418,8 @@ func (c *Config) validate() []error {
 		add("CONTROL_SETUP_FILE must be an absolute path, got %q", c.SetupFile)
 	}
 
-	if c.SessionTTL < time.Minute || c.SessionTTL > 7*24*time.Hour {
-		add("SESSION_TTL must be between 1m and 168h, got %s", c.SessionTTL)
+	if c.SessionTTL < minPrimarySessionTTL || c.SessionTTL > maxPrimarySessionTTL {
+		add("SESSION_TTL must be between 1m and 8760h, got %s", c.SessionTTL)
 	}
 	if c.ShutdownTimeout < time.Second || c.ShutdownTimeout > time.Minute {
 		add("SHUTDOWN_TIMEOUT must be between 1s and 1m, got %s", c.ShutdownTimeout)

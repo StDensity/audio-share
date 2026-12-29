@@ -101,6 +101,7 @@ data class StatePayload(
     val intentVersion: Long? = null,
     val audio: AudioPayload? = null,
     val sessionAuthenticated: Boolean? = null,
+    val sessionRenewAfterSeconds: Long? = null,
     val trackKey: String? = null,
 )
 
@@ -206,6 +207,13 @@ data class WebRtcOfferRequest(val type: String, val sdp: String)
 
 @Serializable
 data class PairingExchangeRequest(val grant: String, val label: String)
+
+@Serializable
+data class SessionRefreshResponse(
+    val renewed: Boolean = false,
+    val expiresAt: String? = null,
+    val renewAfterSeconds: Long? = null,
+)
 
 @Serializable
 data class PairingExchangeResponse(

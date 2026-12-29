@@ -620,6 +620,9 @@ func TestSessionsPersistInIsolatedStateAndRevokeAcrossRestart(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if bytes.Contains(data, []byte("test-control-token-123456")) {
+		t.Fatal("state file leaked the control token")
+	}
 	for _, session := range []struct {
 		name   string
 		client *http.Client
