@@ -37,7 +37,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: release-${{ github.repository }}-${{ github.ref }}
+  group: release-${{ github.repository }}
   cancel-in-progress: false
 
 env:
@@ -127,7 +127,7 @@ jobs:
       contents: read
     uses: ./.github/workflows/ci.yml
     with:
-      ref: ${{ needs.validate.outputs.checkout_ref }}
+      ref: ${{ needs.validate.outputs.commit }}
 
   release:
     name: Publish stable release
@@ -286,14 +286,17 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ needs.validate.outputs.tag }}
+          EXPECTED_COMMIT: ${{ needs.validate.outputs.commit }}
         run: |
           set -euo pipefail
+          test "$(gh api "repos/${GITHUB_REPOSITORY}/commits/refs/tags/${TAG}" --jq .sha)" = "$EXPECTED_COMMIT"
           if gh release view "$TAG" >/dev/null 2>&1; then
             echo "A GitHub release for this tag already exists; refusing to overwrite it." >&2
             exit 1
           fi
-          gh release create "$TAG" --draft --verify-tag --title "Remote Audio $TAG" --notes-file dist/release-notes.md
-          release_id="$(gh api "repos/${GITHUB_REPOSITORY}/releases/tags/${TAG}" --jq .id)"
+          release_id="$(gh api --method POST "repos/${GITHUB_REPOSITORY}/releases" \
+            -f tag_name="$TAG" -f name="Remote Audio $TAG" -F draft=true \
+            -F body=@dist/release-notes.md --jq .id)"
           test -n "$release_id"
           echo "release_id=$release_id" >> "$GITHUB_OUTPUT"
           gh release upload "$TAG" "dist/Audio-Share-${TAG}.apk" dist/compose.yaml dist/SHA256SUMS

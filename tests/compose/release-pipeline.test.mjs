@@ -170,7 +170,10 @@ test("release workflow is tag-only, gated by CI, and never publishes main automa
 
   // Draft release upload -> versioned push -> latest promotion -> publish;
   // failure cleanup deletes an unpublished draft.
-  const draftIndex = workflow.indexOf("--draft");
+  assert.ok(workflow.includes('ref: ${{ needs.validate.outputs.commit }}'));
+  assert.ok(workflow.includes('release_id="$(gh api --method POST'));
+  assert.doesNotMatch(workflow, /releases\/tags\//);
+  const draftIndex = workflow.indexOf("-F draft=true");
   const latestIndex = workflow.indexOf('docker push "${CONTROL_IMAGE}:latest"');
   const publishIndex = workflow.indexOf("draft=false");
   assert.ok(draftIndex !== -1, "draft release step missing");
