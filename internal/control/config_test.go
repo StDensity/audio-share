@@ -49,6 +49,9 @@ func TestLoadConfigValid(t *testing.T) {
 	if cfg.StatePoll != time.Second {
 		t.Fatalf("state poll = %s", cfg.StatePoll)
 	}
+	if cfg.SessionTTL != 30*24*time.Hour {
+		t.Fatalf("session ttl = %s, want 30 days", cfg.SessionTTL)
+	}
 	if cfg.StateFile != "" || cfg.PairGrantTTL != defaultPairGrantTTL || cfg.PairedSessionTTL != defaultPairedSessionTTL {
 		t.Fatalf("credential defaults = %q/%s/%s", cfg.StateFile, cfg.PairGrantTTL, cfg.PairedSessionTTL)
 	}
@@ -73,6 +76,45 @@ func TestLoadConfigCredentialStateAndPairing(t *testing.T) {
 		cfg.PairedSessionTTL != 168*time.Hour ||
 		cfg.PairLimit != 7 || cfg.PairExchangeLimit != 9 {
 		t.Fatalf("credential config = %+v", cfg)
+	}
+}
+
+func TestLoadConfigSessionTTL(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		value string
+		want  time.Duration
+	}{
+		{"shorter explicit", "12h", 12 * time.Hour},
+		{"minimum", "1m", time.Minute},
+		{"one day", "24h", 24 * time.Hour},
+		{"maximum", "8760h", 365 * 24 * time.Hour},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			v := validEnv()
+			v["SESSION_TTL"] = tc.value
+			v["CONTROL_PAIRED_TTL"] = "168h"
+			cfg, err := LoadConfig(env(v))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if cfg.SessionTTL != tc.want {
+				t.Fatalf("SessionTTL = %s, want %s", cfg.SessionTTL, tc.want)
+			}
+			if cfg.PairedSessionTTL != 168*time.Hour {
+				t.Fatalf("PairedSessionTTL = %s, want independent 168h", cfg.PairedSessionTTL)
+			}
+		})
+	}
+
+	for _, value := range []string{"30s", "8761h"} {
+		t.Run("reject "+value, func(t *testing.T) {
+			v := validEnv()
+			v["SESSION_TTL"] = value
+			if _, err := LoadConfig(env(v)); err == nil || !strings.Contains(err.Error(), "SESSION_TTL") {
+				t.Fatalf("SESSION_TTL=%s error = %v, want SESSION_TTL error", value, err)
+			}
+		})
 	}
 }
 

@@ -19,6 +19,8 @@ browser. You can listen and manage extensions there too.
 2. In the app, enter your HTTPS URL in **Server URL**.
 3. Enter your **Control token** and tap **Sign in**.
 
+Your sign-in is kept in encrypted app storage until its fixed expiry (30 days by default) unless you sign out or revoke the session on the web. The control token itself is not stored by the app. A QR-paired session uses the same default 30-day lifetime with its own independent server setting.
+
 [Find your control token](installation.md#4-connect-your-phone)
 
 ## 3. Versions and updates

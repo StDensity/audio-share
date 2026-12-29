@@ -41,6 +41,17 @@ Check the [HTTPS origin and allowed hosts](configuration.md). Use the control
 token for Remote Audio. Enter Spotify credentials only in Spotify's own sign-in
 flow. The default loopback URL only works on the computer running Docker.
 
+## I have to sign in again
+
+Sessions have a fixed lifetime and are never renewed by activity. Primary control-token and QR-paired sessions both default to 30 days, but an existing session created before an upgrade keeps its original expiry; sign in again after it expires to use the longer default. Other causes of early sign-out include:
+
+- Signing out, revoking the session on the web, or changing `CONTROL_TOKEN` (existing signed cookies become invalid).
+- Starting the control service without the persisted `audiocontrol-state` volume (`CONTROL_STATE_FILE`), which discards server-side sessions on restart.
+- Clearing browser site data or using a private/incognito window; on Android, clearing app data, uninstalling, or restoring a backup without the Android Keystore key.
+- Opening a different origin or scheme, or using HTTP while `CONTROL_COOKIE_SECURE` requires Secure cookies, so the browser or app does not send the session cookie.
+
+See [login persistence](configuration.md#login-persistence) for details.
+
 ## Playback works but discovery is missing
 
 New installs enable discovery after the one-time browser setup acknowledgement

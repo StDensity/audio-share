@@ -28,6 +28,9 @@ const (
 	sessionRolePaired  = "paired"
 
 	defaultPairGrantTTL      = 2 * time.Minute
+	defaultPrimarySessionTTL = 30 * 24 * time.Hour
+	minPrimarySessionTTL     = time.Minute
+	maxPrimarySessionTTL     = 365 * 24 * time.Hour
 	defaultPairedSessionTTL  = 30 * 24 * time.Hour
 	maxPairedSessions        = 32
 	maxOutstandingPairGrants = 128
