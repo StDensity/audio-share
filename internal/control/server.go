@@ -266,6 +266,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/session", s.handleLogin)
 	mux.HandleFunc("DELETE /api/session", s.handleLogout)
 	mux.HandleFunc("GET /api/session", s.handleSessionInfo)
+	mux.HandleFunc("POST /api/session/refresh", s.handleSessionRefresh)
 	mux.HandleFunc("GET /api/sessions", s.handleSessionsList)
 	mux.HandleFunc("POST /api/sessions/revoke", s.handleSessionRevoke)
 	mux.HandleFunc("POST /api/pair/grants", s.handlePairGrantCreate)
@@ -453,12 +454,17 @@ func (s *Server) handleIndex(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleState(w http.ResponseWriter, r *http.Request) {
-	csrf, expires, ok := s.auth.session(r)
+	principal, ok := s.auth.authenticate(r)
 	if !ok {
 		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "authentication required"})
 		return
 	}
-	s.auth.ensureCSRFCookie(w, r, csrf, expires)
+	record, ok := s.auth.sessions.get(principal.SessionID)
+	if !ok {
+		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "authentication required"})
+		return
+	}
+	s.auth.ensureCSRFCookie(w, r, principal.CSRF, principal.Expires)
 
 	ctx, cancel := context.WithTimeout(r.Context(), 2500*time.Millisecond)
 	defer cancel()
@@ -470,6 +476,8 @@ func (s *Server) handleState(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusGatewayTimeout, map[string]string{"error": "state timeout"})
 		return
 	}
+	// Schedule hints only; merely reading state never slides the session.
+	payload.SessionRenewAfterSeconds = sessionRenewAfterPtr(record, s.sessionTTLForRole(record.Role), s.auth.now())
 	writeState(w, http.StatusOK, payload)
 }
 
@@ -1119,6 +1127,11 @@ type statePayload struct {
 	Lifecycle    LifecycleStatus       `json:"lifecycle"`
 	Reconciled   bool                  `json:"reconciled"`
 	Warning      string                `json:"warning,omitempty"`
+
+	// SessionRenewAfterSeconds tells the web/Android client when the next
+	// explicit, user-initiated renewal may be attempted. It is only attached
+	// to GET /api/state and never triggers renewal by itself.
+	SessionRenewAfterSeconds *int64 `json:"sessionRenewAfterSeconds,omitempty"`
 
 	// Listening ownership, explicit intent and audio transport hints.
 	Listener      listenerPayload `json:"listener"`

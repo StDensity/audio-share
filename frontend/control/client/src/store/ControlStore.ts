@@ -501,6 +501,9 @@ export class ControlStore {
   private loginQRBusy = false;
   private loginQRGeneration = 0;
   private sessionInfoPromise: Promise<void> | null = null;
+  private sessionRenewAfterAt: number | null = null;
+  private sessionRenewalPromise: Promise<void> | null = null;
+  private sessionRenewalToken = 0;
   private pairingSequence = 0;
   private pairingPollBusy = false;
   private pairingPollTimer: ReturnType<typeof setTimeout> | null = null;
@@ -2589,6 +2592,7 @@ export class ControlStore {
   }
 
   async refreshCurrent(): Promise<void> {
+    this.noteUserActivity();
     if (this.pullRefreshing) return;
     const view = this.activeView;
     if (view === "player" || view === "settings" || this.detailOpen) return;
@@ -3812,6 +3816,7 @@ export class ControlStore {
   // ---- actions on items ---------------------------------------------------
 
   async playURI(uri: string): Promise<void> {
+    this.noteUserActivity();
     uri = typeof uri === "string" ? uri.trim() : "";
     if (!uri) return;
     // A new selection may supersede one that is past its POST and waiting for
@@ -3911,6 +3916,7 @@ export class ControlStore {
   }
 
   async addToQueue(uri: string): Promise<void> {
+    this.noteUserActivity();
     if (!uri || this.pending) return;
     const ready = await this.ensureDiscovery();
     if (!ready) {
@@ -3937,6 +3943,7 @@ export class ControlStore {
   }
 
   async removeFromQueue(uri: string, queueUid?: string): Promise<void> {
+    this.noteUserActivity();
     if (!uri || this.pending) return;
     if (
       !queueUid &&
@@ -3973,6 +3980,7 @@ export class ControlStore {
 
   /** Remove every item in the "Queued" list one by one, using its unique queue id when available. */
   async clearQueue(): Promise<void> {
+    this.noteUserActivity();
     if (this.queueClearing) return;
     this.queueClearing = true;
     this.notify();
@@ -4026,6 +4034,7 @@ export class ControlStore {
 
   applyState(data: StatePayload): void {
     if (!data || typeof data !== "object") return;
+    this.scheduleSessionRenewal(data.sessionRenewAfterSeconds);
     const wasPlaying = this.state ? Boolean(this.state.playing) : false;
     this.state = data;
 
@@ -4539,6 +4548,7 @@ export class ControlStore {
   }
 
   async togglePlay(): Promise<void> {
+    this.noteUserActivity();
     if (!this.state || this.pending || this.lifecycleBusy) return;
     if (this.rtcGesturePending && this.tryRtcGesturePlay()) return;
     if (this.httpGesture && this.tryHttpGesturePlay()) return;
@@ -4573,6 +4583,7 @@ export class ControlStore {
   }
 
   async startSpotify(): Promise<void> {
+    this.noteUserActivity();
     if (!this.state || this.lifecycleBusy) return;
     this.lifecycleBusy = true;
     this.notify();
@@ -4596,6 +4607,7 @@ export class ControlStore {
   }
 
   async stopSpotify(): Promise<void> {
+    this.noteUserActivity();
     if (!this.state || this.lifecycleBusy) return;
     this.lifecycleBusy = true;
     this.notify();
@@ -4631,20 +4643,24 @@ export class ControlStore {
   }
 
   async nextTrack(): Promise<void> {
+    this.noteUserActivity();
     await this.sendMutation("/api/next", "POST", undefined, "Next");
   }
 
   async previousTrack(): Promise<void> {
+    this.noteUserActivity();
     await this.sendMutation("/api/previous", "POST", undefined, "Previous");
   }
 
   async cycleRepeat(): Promise<void> {
+    this.noteUserActivity();
     if (!this.state || this.pending) return;
     const next = this.repeatMode === "none" ? "context" : this.repeatMode === "context" ? "track" : "none";
     await this.sendMutation("/api/repeat", "PUT", { mode: next }, "Repeat");
   }
 
   async setRepeat(mode: RepeatMode): Promise<void> {
+    this.noteUserActivity();
     if (!this.state || this.pending) return;
     const caps = this.state.capabilities || {};
     if (!caps.repeat || this.repeatMode === mode) return;
@@ -4780,6 +4796,7 @@ export class ControlStore {
   }
 
   async toggleTrackLike(): Promise<void> {
+    this.noteUserActivity();
     const current = this.trackLike;
     if (current.status === "failed") {
       this.retryTrackLike();
@@ -5164,6 +5181,7 @@ export class ControlStore {
   }
 
   async setVolume(volume: number): Promise<void> {
+    this.noteUserActivity();
     const numeric = Number(volume);
     if (!Number.isFinite(numeric)) return;
     const clamped = Math.max(0, Math.min(1, numeric));
@@ -5173,6 +5191,7 @@ export class ControlStore {
   }
 
   async toggleMute(): Promise<void> {
+    this.noteUserActivity();
     if (!this.state) return;
     const current = this.volumePercent;
     if (current > 0) {
@@ -5185,6 +5204,7 @@ export class ControlStore {
   }
 
   async seekTo(positionMs: number): Promise<void> {
+    this.noteUserActivity();
     if (!this.state || this.pending) return;
     const duration = durationOf(this.state);
     let target = Math.max(0, Math.round(positionMs));
@@ -5202,6 +5222,7 @@ export class ControlStore {
   }
 
   commitSeek(positionMs: number): void {
+    this.noteUserActivity();
     this.draggingSeek = false;
     this.seekPreviewMs = Math.max(0, Math.round(positionMs));
     this.notify();
@@ -5224,6 +5245,7 @@ export class ControlStore {
   }
 
   commitVolume(percent: number): void {
+    this.noteUserActivity();
     const numeric = Number(percent);
     if (!Number.isFinite(numeric)) return;
     const rounded = Math.max(0, Math.min(100, Math.round(numeric)));
@@ -6969,6 +6991,7 @@ export class ControlStore {
   }
 
   openDesktop(): void {
+    this.noteUserActivity();
     if (!this.canUseDesktop) {
       this.showBanner("The temporary desktop requires the primary control session.", "info");
       return;
@@ -6994,12 +7017,54 @@ export class ControlStore {
 
   // ---- session identity, devices and pairing -----------------------------
 
+  private scheduleSessionRenewal(seconds: unknown): void {
+    if (typeof seconds !== "number" || !Number.isFinite(seconds)) return;
+    this.sessionRenewAfterAt = Date.now() + Math.max(0, seconds) * 1000;
+  }
+
+  /**
+   * Called only from real user input/actions in the web UI. Passive polling,
+   * SSE, stream playback and background recovery never invoke this path.
+   */
+  noteUserActivity(): void {
+    if (this.disposed || this.leaving) return;
+    if (this.sessionRenewAfterAt === null || Date.now() < this.sessionRenewAfterAt) return;
+    if (this.sessionRenewalPromise) return;
+    const token = ++this.sessionRenewalToken;
+    this.sessionRenewalPromise = (async () => {
+      try {
+        const data = await this.api<{
+          renewed?: boolean;
+          expiresAt?: string;
+          renewAfterSeconds?: number;
+        }>("/api/session/refresh", { method: "POST", body: "{}", timeoutMs: 5000 });
+        this.scheduleSessionRenewal(data?.renewAfterSeconds);
+        if (data?.renewed && typeof data.expiresAt === "string" && this.sessionInfo) {
+          this.sessionInfo = { ...this.sessionInfo, expiresAt: data.expiresAt };
+        }
+      } catch (error) {
+        const err = error as ApiError;
+        if (err && (err.status === 404 || err.status === 405)) {
+          // Older servers without sliding renewal keep their fixed session.
+          this.sessionRenewAfterAt = null;
+        }
+      } finally {
+        if (this.sessionRenewalToken === token) this.sessionRenewalPromise = null;
+      }
+    })();
+  }
+
+  private onUserActivity = (): void => {
+    this.noteUserActivity();
+  };
+
   async loadSessionInfo(): Promise<void> {
     if (this.sessionInfoPromise) return this.sessionInfoPromise;
     const run = (async () => {
       try {
         const data = await this.api<SessionInfo>("/api/session", { timeoutMs: 5000 });
         if (data && typeof data.role === "string" && data.role) {
+          this.scheduleSessionRenewal(data.renewAfterSeconds);
           this.sessionInfo = {
             ...data,
             id: typeof data.id === "string" ? data.id : "",
@@ -7308,6 +7373,9 @@ export class ControlStore {
 
   private stopForExit(): void {
     this.leaving = true;
+    this.sessionRenewalToken += 1;
+    this.sessionRenewalPromise = null;
+    this.sessionRenewAfterAt = null;
     this.pairingSequence += 1;
     this.stopPairingTimers();
     this.pairing = { ...EMPTY_PAIRING };
@@ -7503,6 +7571,9 @@ export class ControlStore {
     window.addEventListener("pagehide", this.onPageHide);
     window.addEventListener("beforeunload", this.onBeforeUnload);
     window.addEventListener("pageshow", this.onPageShow);
+    window.addEventListener("pointerdown", this.onUserActivity, { capture: true, passive: true });
+    window.addEventListener("keydown", this.onUserActivity, { capture: true });
+    window.addEventListener("click", this.onUserActivity, { capture: true });
     document.addEventListener("visibilitychange", this.onVisibilityChange);
     const network = (
       typeof navigator !== "undefined"
@@ -7519,6 +7590,9 @@ export class ControlStore {
       window.removeEventListener("pagehide", this.onPageHide);
       window.removeEventListener("beforeunload", this.onBeforeUnload);
       window.removeEventListener("pageshow", this.onPageShow);
+      window.removeEventListener("pointerdown", this.onUserActivity, true);
+      window.removeEventListener("keydown", this.onUserActivity, true);
+      window.removeEventListener("click", this.onUserActivity, true);
       document.removeEventListener("visibilitychange", this.onVisibilityChange);
       if (network && typeof network.removeEventListener === "function") {
         network.removeEventListener("change", this.onNetworkChange);

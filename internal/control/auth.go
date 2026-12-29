@@ -34,11 +34,12 @@ type authenticator struct {
 }
 
 type authPrincipal struct {
-	SessionID string
-	Role      string
-	Label     string
-	CSRF      string
-	Expires   time.Time
+	SessionID     string
+	Role          string
+	Label         string
+	CSRF          string
+	Expires       time.Time
+	CookieExpires time.Time
 }
 
 func newAuthenticator(token string, ttl time.Duration, secure bool) (*authenticator, error) {
@@ -99,11 +100,20 @@ func (a *authenticator) cookieForRecord(record sessionRecord) (session, csrf str
 		return "", "", time.Time{}, fmt.Errorf("generate session token: %w", err)
 	}
 	csrf = base64.RawURLEncoding.EncodeToString(raw)
+	session, expires = a.cookieForRecordWithCSRF(record, csrf)
+	return session, csrf, expires, nil
+}
+
+// cookieForRecordWithCSRF re-signs an existing session with a new expiry while
+// preserving its per-session CSRF token. Keeping the token stable avoids a race
+// where concurrent tabs/requests read the old CSRF cookie just before a renewal
+// updates the shared cookie jar; stale signed cookies still cannot renew.
+func (a *authenticator) cookieForRecordWithCSRF(record sessionRecord, csrf string) (session string, expires time.Time) {
 	expires = record.ExpiresAt
 	exp := strconv.FormatInt(expires.Unix(), 10)
 	mac := a.mac(record.ID, exp, csrf)
 	session = sessionVersion + "." + record.ID + "." + exp + "." + csrf + "." + base64.RawURLEncoding.EncodeToString(mac)
-	return session, csrf, expires, nil
+	return session, expires
 }
 
 // parse validates the cookie's signature and embedded expiry. It does not check
@@ -158,6 +168,7 @@ func (a *authenticator) authenticate(r *http.Request) (authPrincipal, bool) {
 	if !ok {
 		return authPrincipal{}, false
 	}
+	principal.CookieExpires = principal.Expires
 	record, ok := a.sessions.validate(principal.SessionID, a.now())
 	if !ok {
 		return authPrincipal{}, false

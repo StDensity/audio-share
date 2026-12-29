@@ -40,6 +40,11 @@ class MainActivity : ComponentActivity() {
         (application as RemoteAudioApplication).controller.onAppForeground()
     }
 
+    override fun onUserInteraction() {
+        super.onUserInteraction()
+        (application as RemoteAudioApplication).controller.noteUserActivity()
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)

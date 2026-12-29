@@ -137,7 +137,7 @@ services:
       CONTROL_LOGIN_RATE: ${DEV_CONTROL_LOGIN_RATE:-5}
       CONTROL_DISCOVERY_RATE: ${DEV_CONTROL_DISCOVERY_RATE:-120}
       CONTROL_STALE_AFTER: ${DEV_CONTROL_STALE_AFTER:-12s}
-      # Primary control-token session lifetime; shorter explicit values are honored.
+      # Primary control-token session idle lifetime (sliding, 365-day hard cap).
       SESSION_TTL: ${DEV_SESSION_TTL:-720h}
       CONTROL_PAIR_TTL: ${DEV_CONTROL_PAIR_TTL:-2m}
       CONTROL_PAIRED_TTL: ${DEV_CONTROL_PAIRED_TTL:-720h}

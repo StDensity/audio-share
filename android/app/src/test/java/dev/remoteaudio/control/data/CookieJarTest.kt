@@ -76,7 +76,7 @@ class CookieJarTest {
     }
 
     @Test
-    fun persistsThirtyDaySessionAcrossRestartWithoutRenewingItsExpiry() {
+    fun persistsThirtyDaySessionAcrossRestartUntilServerReplacementOrExpiry() {
         val store = InMemoryKeyValueStore()
         val now = 1_000_000L
         val thirtyDaysMs = 30L * 24 * 60 * 60 * 1000
@@ -96,8 +96,8 @@ class CookieJarTest {
             ),
         )
 
-        // Reopening the app well before expiry keeps the persisted cookies and
-        // does not slide or shorten their fixed expiry.
+        // Reopening the app well before expiry keeps the persisted cookies as
+        // the server issued them; only a server response replaces their expiry.
         val later = PersistentCookieJar(store) { now + 29L * 24 * 60 * 60 * 1000 }
         assertTrue(later.hasSessionCookie())
         assertEquals("csrf-value", later.csrfToken())
@@ -113,6 +113,51 @@ class CookieJarTest {
         assertFalse(expired.hasSessionCookie())
         assertNull(expired.cookieHeader(url))
         assertTrue(expired.loadForRequest(url).isEmpty())
+    }
+
+    @Test
+    fun storesRefreshedSessionAndCsrfCookiesFromServerResponse() {
+        val store = InMemoryKeyValueStore()
+        var now = 1_000_000L
+        val url = "https://example.test/".toHttpUrl()
+        val jar = PersistentCookieJar(store) { now }
+        val oldExpiry = now + 30L * 24 * 60 * 60 * 1000
+        jar.saveFromResponse(
+            url,
+            listOf(
+                cookie(name = "ra_control_session", value = "old-session", expiresAt = oldExpiry, httpOnly = true),
+                cookie(name = "ra_control_csrf", value = "old-csrf", expiresAt = oldExpiry),
+            ),
+        )
+
+        now += 24L * 60 * 60 * 1000
+        val newExpiry = now + 30L * 24 * 60 * 60 * 1000
+        jar.saveFromResponse(
+            url,
+            listOf(
+                cookie(name = "ra_control_session", value = "new-session", expiresAt = newExpiry, httpOnly = true),
+                cookie(name = "ra_control_csrf", value = "new-csrf", expiresAt = newExpiry),
+            ),
+        )
+
+        assertTrue(jar.hasSessionCookie())
+        assertEquals("new-csrf", jar.csrfToken())
+        assertEquals(
+            "ra_control_session=new-session; ra_control_csrf=new-csrf",
+            jar.cookieHeader(url),
+        )
+        assertTrue(jar.loadForRequest(url).all { it.expiresAt == newExpiry })
+
+        val restarted = PersistentCookieJar(store) { now }
+        assertEquals("new-csrf", restarted.csrfToken())
+        assertEquals(
+            "ra_control_session=new-session; ra_control_csrf=new-csrf",
+            restarted.cookieHeader(url),
+        )
+        assertEquals(2, restarted.loadForRequest(url).size)
+        assertTrue(restarted.loadForRequest(url).all { it.expiresAt == newExpiry })
+        assertFalse(store.snapshot().values.joinToString("\n").contains("old-session"))
+        assertFalse(store.snapshot().values.joinToString("\n").contains("old-csrf"))
     }
 
     @Test
