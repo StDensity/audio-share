@@ -30,7 +30,7 @@ func (s *Server) handleSetupPage(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
-	if err := s.setupPage.Execute(w, msg); err != nil {
+	if err := s.setupPage.Execute(w, s.newSetupPageData(msg)); err != nil {
 		s.log.Error("render setup page", "error", err)
 	}
 }

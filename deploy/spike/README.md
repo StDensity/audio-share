@@ -1,13 +1,18 @@
-# Locally built Spotify Desktop runtime
+# Spotify Desktop runtime
 
-`deploy/spicetify/Dockerfile` builds the Spotify Desktop runtime with Spicetify.
-The `deploy/spike/` directory holds its runtime scripts. The
-runtime contains Xvfb, the desktop Spotify client, a capture sidecar and the
-on-demand x11vnc/websockify temporary desktop viewer used only through the
+`deploy/spicetify/Dockerfile` defines the Spotify Desktop runtime with
+Spicetify. The `deploy/spike/` directory holds its runtime scripts. The public
+`ghcr.io/stdensity/audio-share-runtime` image excludes Spotify, Spicetify and Marketplace; on first start the
+runtime downloads pinned, checksum-verified upstream releases into a local
+persisted volume and shows progress in the browser.
+
+The runtime contains Xvfb, the desktop Spotify client, a capture sidecar and
+the on-demand x11vnc/websockify temporary desktop viewer used only through the
 agent's authenticated desktop session. It uses terms-sensitive third-party
-software, is not vendor-supported, and this repository does not redistribute
-Spotify binaries or built images. Keep the image private; do not expose it to a
-LAN or tailnet.
+software, is not vendor-supported, and the project does not redistribute
+Spotify binaries. Keep the persisted runtime volume and backups private; do not
+publish them or built images containing third-party software, and do not expose
+the container to a LAN or tailnet.
 
 ## What it exposes
 
@@ -41,14 +46,17 @@ Pulse socket, the Spotify profile, X11, the RFB password file or CDP.
 
 ## Build
 
-From the repository root:
+For local development, from the repository root:
 
 ```sh
 docker compose -f compose.dev.yaml build spotify
 ```
 
-The build pins the Debian base, Spotify `.deb` version/SHA256 and builds the
-lifecycle agent from `cmd/spotify-agent`.
+The runtime pins the Debian base, Spotify `.deb` version/SHA256, Spicetify and
+Marketplace releases, and builds the lifecycle agent from `cmd/spotify-agent`.
+Published runtime releases use `ghcr.io/stdensity/audio-share-runtime`; the
+pinned third-party downloads are installed into the local persisted volume at
+startup rather than being included in the public image.
 
 ## First run
 
@@ -129,8 +137,11 @@ print credentials. Supervisor start/restart/stop events are in `docker logs`.
 
 ## Caveats
 
-- This image is a locally built, terms-sensitive self-hosted component, not a
-  vendor-supported or managed-service deployment.
+- This runtime is a terms-sensitive self-hosted component, not a
+  vendor-supported or managed-service deployment. Public images exclude
+  third-party application binaries; Spotify, Spicetify and Marketplace are
+  installed locally at startup and must not be redistributed from the
+  persisted volume, backups or locally built images.
 - noVNC is never published and is not a supervisor child. The agent's temporary
   desktop session listens only on container loopback, requires a random
   per-session RFB password, has a hard TTL of at most 15 minutes and is available

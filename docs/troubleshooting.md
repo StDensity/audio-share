@@ -10,9 +10,30 @@ sidecar. A generated test tone means a manual development override selected
 ## Compose refuses to start
 
 Check `docker compose config` and the container logs. A fresh install needs no
-`.env` or host script: the first `docker compose up -d` builds the local images
-and generates distinct secrets. An existing `.env` with tokens must keep them
-distinct and valid. See the [Compose and upgrade notes](configuration.md).
+`.env` or host script: release Compose pulls the public images, while a source
+checkout builds local images on the first `docker compose up -d --build`.
+Secrets are generated on first start. An existing `.env` with tokens must keep
+them distinct and valid. See the [Compose and upgrade notes](configuration.md).
+
+## First start takes a long time
+
+Public images exclude Spotify, Spicetify and Marketplace. On first start, the
+runtime downloads their pinned, checksum-verified upstream releases into a
+local persisted volume, and the browser shows startup progress. This can take
+several minutes. Check that the computer can reach the internet, inspect
+`docker compose logs control` and the other container logs, and wait for the
+downloads to finish. Never publish those logs or the persisted volume.
+
+## Versions and updates
+
+Web and Android Settings show the current versions and update notices. Both
+support manual checks; Android also has a **Check automatically** switch, and
+the web server's checks can be disabled with `UPDATE_CHECK_ENABLED=false` in
+`.env`. Automatic checks are cached for up to 24 hours. Release Compose updates
+with `docker compose up -d --pull always`, using `AUDIO_SHARE_VERSION` in `.env`
+to pin or roll back. A source checkout updates with `git pull --ff-only` and
+`docker compose up -d --build`. See
+[updates and backups](configuration.md#updates-and-backups).
 
 ## Sign-in fails
 
@@ -24,8 +45,8 @@ flow. The default loopback URL only works on the computer running Docker.
 
 New installs enable discovery after the one-time browser setup acknowledgement
 and keep basic playback as a safe fallback if the Spicetify bridge or extension
-becomes unavailable. On a fresh Docker install, check that the setup
-claim was completed on loopback and inspect `docker compose logs control`.
+becomes unavailable. On a fresh Docker install, check that the setup claim was
+completed on loopback and inspect `docker compose logs control`.
 
 ## I can control playback but hear nothing
 

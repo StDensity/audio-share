@@ -4,6 +4,7 @@ import { Button } from "@ui-sdk/react/button";
 import { useControl } from "../ControlContext";
 import { RangeSlider } from "../components/RangeSlider";
 import { healthSummary } from "../services/playback";
+import { formatVersionLabel, updateCommandDetails, updateStatusText } from "../services/updates";
 import type { RepeatMode, StreamInfo, TransportPreference } from "../types";
 
 const REPEAT_CHOICES: Array<{ mode: RepeatMode; label: string }> = [
@@ -49,6 +50,11 @@ export function SettingsView() {
   const serverOrigin = typeof location !== "undefined" ? location.origin : "";
   const lifecycleError = (state && state.lifecycle && state.lifecycle.error) || "";
   const serverVersion = store.health?.version || store.menuVersion.replace(/^v/, "");
+  const serverVersionDisplay = formatVersionLabel(serverVersion) || "Not reported";
+  const updateStatusMessage = store.updateUnsupported
+    ? "Update checks are not available on this server."
+    : updateStatusText(store.updateStatus, store.updateBusy && !store.updateStatus, store.updateError);
+  const updateDetails = updateCommandDetails(store.updateStatus);
 
   useEffect(() => {
     const supported = store.applyLocalVolume(localVolume);
@@ -62,6 +68,8 @@ export function SettingsView() {
     // but a 401/expired session and permanent unsupported responses do not loop.
     void store.loadWebRtcStatus(store.webrtcStatusRetryable);
     if (store.isPrimarySession) void store.loadSessions(true);
+    void store.loadUpdateStatus();
+    void store.loadInstallStatus();
   }, [store, store.contentView, store.isPrimarySession]);
 
   return (
@@ -362,6 +370,65 @@ export function SettingsView() {
         </div>
       </div>
 
+      <div className="settings-group" id="settings-updates">
+        <div className="section-head">
+          <h2>Updates</h2>
+        </div>
+        <dl className="settings-facts">
+          <div>
+            <dt>Server version</dt>
+            <dd id="settings-server-version">{serverVersionDisplay}</dd>
+          </div>
+          {store.updateStatus?.latestVersion ? (
+            <div>
+              <dt>Latest release</dt>
+              <dd id="settings-latest-version">
+                {formatVersionLabel(store.updateStatus.latestVersion)}
+              </dd>
+            </div>
+          ) : null}
+        </dl>
+        <p className="settings-intro" id="settings-update-status" role="status" aria-live="polite">
+          {updateStatusMessage}
+        </p>
+        {store.updateNotice ? (
+          <p className="hint" id="settings-update-notice" role="status" aria-live="polite">
+            {store.updateNotice}
+          </p>
+        ) : null}
+        <div className="health-row">
+          {!store.updateUnsupported ? (
+            <Button
+              type="button"
+              id="settings-update-check"
+              className="desktop-open-button"
+              disabled={store.updateBusy || store.updateStatus?.state === "disabled"}
+              onClick={() => void store.checkForUpdates()}
+            >
+              <RefreshCw aria-hidden="true" size={16} />
+              {store.updateBusy ? "Checking\u2026" : "Check for updates"}
+            </Button>
+          ) : null}
+          {store.updateStatus && store.updateStatus.state !== "disabled" ? (
+            <Button
+              type="button"
+              id="settings-update-details"
+              className="settings-secondary"
+              onClick={() => store.openUpdateDialog()}
+            >
+              {store.updateAvailable ? "View update" : "Update instructions"}
+            </Button>
+          ) : null}
+        </div>
+        {store.updateStatus && store.updateStatus.state !== "disabled" ? (
+          <p className="hint" id="settings-update-method">
+            {updateDetails.method === "source-checkout"
+              ? "Source checkout builds update with git pull and a local rebuild."
+              : "Release Compose files update by pulling the latest images."}
+          </p>
+        ) : null}
+      </div>
+
       <div className="settings-group" id="settings-account">
         <div className="section-head">
           <h2>Account</h2>
@@ -403,10 +470,12 @@ export function SettingsView() {
           <h2>About</h2>
         </div>
         <p className="settings-intro" id="settings-version">
-          Remote Audio web client{serverVersion ? ` \u00b7 server v${serverVersion}` : ""}
+          Remote Audio web client
+          {serverVersion ? ` \u00b7 server ${formatVersionLabel(serverVersion)}` : ""}
         </p>
         <p className="hint">
-          There is no in-app updater. A new build is installed to update.
+          Updates are installed outside this browser. Update checks only read the public
+          GitHub release and never install anything automatically.
         </p>
         <Button
           type="button"

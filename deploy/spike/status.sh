@@ -9,6 +9,17 @@ export DISPLAY=:99
 export XDG_RUNTIME_DIR=/run/user/1000
 export XAUTHORITY="$HOME/.Xauthority"
 SHARED=/run/audiocontrol
+RUNTIME_DIR="${RUNTIME_DIR:-/var/lib/spotify-runtime}"
+
+echo "== runtime install =="
+if [ -r "$SHARED/install-status" ]; then
+    tr -d '\r\n' < "$SHARED/install-status"
+    echo
+else
+    echo "install-status not published yet"
+fi
+readlink "$RUNTIME_DIR/current" 2>/dev/null || echo "no active runtime release"
+ls -1 "$RUNTIME_DIR/releases" 2>/dev/null || true
 
 echo "== processes =="
 pgrep -a -f '/usr/share/spotify/spotify$|spotify --type=' 2>/dev/null | cut -c1-120

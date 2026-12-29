@@ -1,5 +1,6 @@
 package dev.remoteaudio.control.data
 
+import dev.remoteaudio.control.BuildConfig
 import dev.remoteaudio.control.util.DesktopBridgeSeed
 import dev.remoteaudio.control.util.DesktopWebPolicy
 import dev.remoteaudio.control.util.NormalizedBaseUrl
@@ -55,6 +56,7 @@ class ControlController(
     private val elapsed: () -> Long = { System.nanoTime() / 1_000_000L },
     private val autoSync: Boolean = true,
     private val normalizeUrl: (String) -> Result<NormalizedBaseUrl> = ::normalizeBaseUrl,
+    private val updateChecker: UpdateChecker = UpdateChecker(plainStore, BuildConfig.VERSION_NAME),
 ) {
     private var transportPreference: PlaybackTransportPreference = parsePlaybackTransportPreference(
         stored = plainStore.getString(KEY_PLAYBACK_TRANSPORT),
@@ -63,6 +65,7 @@ class ControlController(
     private var sessionRole: SessionRole = SessionRole.fromStored(store.getString(KEY_SESSION_ROLE))
     private val webRtcBudget = WebRtcFallbackBudget()
     private val webRtcQualityMonitor = WebRtcQualityMonitor()
+    private var updateJob: Job? = null
     private var autoFallbackActive = false
     private var autoFallbackReasonText = ""
     private var autoRetryNotBeforeElapsed = 0L
@@ -72,7 +75,13 @@ class ControlController(
     private var webRtcTrouble = false
     private var webRtcTroubleReason = ""
     private var webRtcRecoveryVerifyJob: Job? = null
-    private val _ui = MutableStateFlow(AppUiState(transportPreference = transportPreference, sessionRole = sessionRole))
+    private val _ui = MutableStateFlow(
+        AppUiState(
+            transportPreference = transportPreference,
+            sessionRole = sessionRole,
+            update = updateChecker.initialState(),
+        ),
+    )
     val ui: StateFlow<AppUiState> = _ui.asStateFlow()
 
     private val listenerId: String = loadOrCreateListenerId()
@@ -244,6 +253,7 @@ class ControlController(
                 }
             }
         }
+        if (autoSync) maybeAutoCheckUpdates()
     }
 
     private fun loadPersistedQuickState() {
@@ -357,6 +367,7 @@ class ControlController(
                     healthBusy = false,
                     healthError = null,
                     healthCheckedAt = null,
+                    update = withServerContext(it.update, null, false),
                 )
             }
             try {
@@ -391,7 +402,11 @@ class ControlController(
                         lease = lease,
                     )
                 }
-                if (autoSync) beginSessionSync()
+                if (autoSync) {
+                    beginSessionSync()
+                    refreshServerHealth()
+                    maybeAutoCheckUpdates()
+                }
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
                 cookieJar?.clear()
@@ -570,7 +585,11 @@ class ControlController(
                         lease = lease,
                     )
                 }
-                if (autoSync) beginSessionSync()
+                if (autoSync) {
+                    beginSessionSync()
+                    refreshServerHealth()
+                    maybeAutoCheckUpdates()
+                }
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
                 cookieJar?.clear()
@@ -703,12 +722,15 @@ class ControlController(
         webRtcSessionPaused = false
         clearWebRtcLeaseTracking()
         resetWebRtcTransportPolicy()
+        val carriedUpdate = withServerContext(_ui.value.update, null, false)
+            .copy(busy = false, notice = null)
         _ui.value = AppUiState(
             auth = _ui.value.auth,
             serverUrl = baseUrl ?: _ui.value.serverUrl,
             listenerState = listenerState,
             lease = lease,
             transportPreference = transportPreference,
+            update = carriedUpdate,
         )
     }
 
@@ -3851,11 +3873,114 @@ class ControlController(
             )
         }
         refreshServerHealth()
+        if (autoSync) maybeAutoCheckUpdates()
     }
 
     fun closeSettings() {
         _ui.update { it.copy(settingsOpen = false) }
     }
+
+    /** Runs at most one automatic GitHub check per 24 hours when enabled. */
+    fun maybeAutoCheckUpdates() {
+        if (updateJob?.isActive == true) return
+        if (!updateChecker.isEnabled()) {
+            val disabled = updateChecker.initialState(
+                serverVersion = currentServerVersion(),
+                serverOffline = currentServerOffline(),
+            )
+            _ui.update { it.copy(update = disabled) }
+            return
+        }
+        if (updateChecker.cacheFresh()) {
+            val cached = updateChecker.initialState(
+                serverVersion = currentServerVersion(),
+                serverOffline = currentServerOffline(),
+            )
+            _ui.update { it.copy(update = cached) }
+            return
+        }
+        requestUpdateCheck(manual = false)
+    }
+
+    /** Manual refresh for Settings; repeated requests are throttled for a minute. */
+    fun checkForUpdates() {
+        requestUpdateCheck(manual = true)
+    }
+
+    fun setUpdateChecksEnabled(enabled: Boolean) {
+        val state = updateChecker.setEnabled(
+            enabled = enabled,
+            serverVersion = currentServerVersion(),
+            serverOffline = currentServerOffline(),
+        )
+        _ui.update { it.copy(update = state) }
+        if (enabled && autoSync) maybeAutoCheckUpdates()
+    }
+
+    private fun requestUpdateCheck(manual: Boolean) {
+        if (!manual && !updateChecker.isEnabled()) {
+            maybeAutoCheckUpdates()
+            return
+        }
+        if (!manual && updateChecker.cacheFresh()) {
+            maybeAutoCheckUpdates()
+            return
+        }
+        if (manual && _ui.value.update.busy) return
+        if (!manual && updateJob?.isActive == true) return
+        _ui.update { it.copy(update = it.update.copy(busy = true, notice = null)) }
+        updateJob = scope.launch {
+            try {
+                val result = withContext(ioDispatcher) {
+                    updateChecker.check(
+                        manual = manual,
+                        serverVersion = currentServerVersion(),
+                        serverOffline = currentServerOffline(),
+                    )
+                }
+                if (!manual && !updateChecker.isEnabled()) {
+                    val disabled = updateChecker.initialState(
+                        serverVersion = currentServerVersion(),
+                        serverOffline = currentServerOffline(),
+                    )
+                    _ui.update { it.copy(update = disabled) }
+                    return@launch
+                }
+                var next = result.state.copy(busy = false)
+                next = if (result.throttled) {
+                    next.copy(
+                        notice = "Update check was run recently. Try again in ${result.retryAfterSeconds} seconds.",
+                    )
+                } else {
+                    next.copy(notice = null)
+                }
+                next = withServerContext(
+                    next,
+                    currentServerVersion(),
+                    currentServerOffline(),
+                )
+                _ui.update { it.copy(update = next) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _ui.update {
+                    it.copy(
+                        update = it.update.copy(
+                            busy = false,
+                            state = if (it.update.state == "idle") "error" else it.update.state,
+                            error = e.message ?: "Could not check for updates.",
+                        ),
+                    )
+                }
+            }
+        }
+    }
+
+    private fun currentServerVersion(): String? =
+        _ui.value.health?.version?.trim()?.takeIf { it.isNotEmpty() }
+
+    private fun currentServerOffline(): Boolean =
+        _ui.value.auth == AuthState.Main && _ui.value.healthError != null
 
     /**
      * Persisted playback transport preference.
@@ -4057,6 +4182,7 @@ class ControlController(
                         healthBusy = false,
                         healthError = null,
                         healthCheckedAt = clock(),
+                        update = withServerContext(it.update, health.version, false),
                     )
                 }
             } catch (e: Exception) {
@@ -4074,6 +4200,7 @@ class ControlController(
                         healthBusy = false,
                         healthError = message,
                         healthCheckedAt = clock(),
+                        update = withServerContext(it.update, it.health?.version, true),
                     )
                 }
             }
@@ -4696,6 +4823,10 @@ class ControlController(
      * sends a play/pause command or converges remote playback intents.
      */
     fun onAppForeground() {
+        if (autoSync) {
+            maybeAutoCheckUpdates()
+            if (_ui.value.auth == AuthState.Main) refreshServerHealth()
+        }
         if (_ui.value.auth != AuthState.Main) return
         ensureSpotifyOnForeground(restart = false)
     }

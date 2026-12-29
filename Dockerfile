@@ -80,9 +80,12 @@ CMD ["go", "test", "-race", "./...", "-count=1"]
 # receive the Spotify profile, X11, VNC or CDP.
 FROM debian:trixie-slim@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979 AS control
 
+ARG VERSION=prod
+
 LABEL org.opencontainers.image.title="remote-audio-control" \
       org.opencontainers.image.description="Now Playing control service for the self-hosted audio streamer" \
-      org.opencontainers.image.licenses="Apache-2.0"
+      org.opencontainers.image.licenses="Apache-2.0" \
+      org.opencontainers.image.version="${VERSION}"
 
 RUN apt-get update \
   && apt-get install -y --no-install-recommends ffmpeg ca-certificates \

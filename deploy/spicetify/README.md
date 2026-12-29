@@ -1,22 +1,26 @@
-# Spicetify integration image
+# Spicetify integration layer
 
-This directory provides the locally built Spicetify layer for Remote Audio's
-self-hosted Spotify setup. It patches the pinned official Spotify
-client with Spicetify, injects the required Audio Share bridge and bakes the
-official pinned Marketplace custom app. It also exposes a loopback-only,
-allowlisted bridge for the client's own APIs.
+This directory provides the Spicetify integration layer for Remote Audio's
+self-hosted Spotify setup. It configures the pinned official Spotify client with
+Spicetify, installs the required Remote Audio bridge and Marketplace, and
+exposes a loopback-only, allowlisted bridge for the client's own APIs.
 
-Do not distribute this image, publish the bridge, add ad-blocking extensions or
-treat the integration as a Spotify-supported component. Marketplace installation
-is not a licence to run arbitrary third-party code; anything installed there has
-the full authority of the signed-in Spotify account. Review Spotify's terms and
-distribution requirements for your own use before any shared or managed
-deployment.
+The public runtime image (`ghcr.io/stdensity/audio-share-runtime`) excludes Spotify, Spicetify and Marketplace. On
+first start, the runtime downloads pinned, checksum-verified upstream releases
+into a local persisted volume and shows progress in the browser.
+
+Do not distribute the persisted runtime volume, backups, or built images
+containing Spotify/Spicetify/Marketplace, publish the bridge, add ad-blocking
+extensions, or treat the integration as a Spotify-supported component.
+Marketplace installation is not a licence to run arbitrary third-party code;
+anything installed there has the full authority of the signed-in Spotify
+account. Review Spotify's terms and distribution requirements for your own use
+before any shared or managed deployment.
 
 ## What was validated
 
 Tested on the pinned client (`Spotify 1.3.4.258.gc60b10b0946a`) with Spicetify
-CLI `2.46.7` (SHA256 pinned in the Dockerfile).
+CLI `2.46.7` (pinned with checksum verification by the project).
 
 | Capability | Result |
 |---|---|
@@ -86,20 +90,26 @@ and `Content-Type`.
 
 ## Build
 
-Build the combined runtime image from the repository root:
+Development images can be built from the repository root:
 
 ```sh
 docker build -f deploy/spicetify/Dockerfile -t spotify-spicetify:dev .
 ```
 
-`compose.dev.yaml` builds the same image with the `dev` tag and binary version;
-`compose.yaml` uses the `prod` tag/version. The build downloads the pinned Spicetify CLI, verifies and installs the
-official Marketplace v1.0.12 release zip (`marketplace.zip`, SHA-256 pinned in
-the Dockerfile), then applies both the mandatory `remote-bridge.js` and the
-Marketplace custom app once as the `spike` user. All of this happens at build
-time; the agent has no runtime extension manager and never downloads or applies
-extensions. The apply step also fetches Spicetify's remote CSS map; the build is
-pinned at the client/CLI level, not byte-for-byte for that map.
+`compose.dev.yaml` builds the same development image with the `dev` tag and
+binary version; the tracked `compose.yaml` builds local source images with the
+`prod` tag/version. Published runtime releases use
+`ghcr.io/stdensity/audio-share-runtime` and exclude third-party application
+binaries.
+
+The runtime downloads pinned Spotify, Spicetify CLI and the official Marketplace
+v1.0.12 release zip from upstream into the local persisted volume at startup
+after checksum verification, then applies the mandatory `remote-bridge.js` and
+the Marketplace custom app as the `spike` user. Progress is shown in the
+browser. The apply step also fetches Spicetify's remote CSS map; runtime setup
+is pinned at the client/CLI level, not byte-for-byte for that map. The agent has
+no runtime extension manager and never downloads or applies arbitrary
+extensions.
 
 ## Run
 
@@ -144,14 +154,15 @@ available while the bridge reconnects.
 
 ## Marketplace and bridge
 
-The image bakes the official Marketplace v1.0.12 custom app from the release
-zip. The Dockerfile pins the URL and SHA-256 (`43c8ccff...`) and fails the build
-if the download changes. Marketplace is installed into
-`/home/spike/.config/spicetify/CustomApps/marketplace` and referenced by the
-generated client index during the build-time `spicetify apply`. The agent has
-no runtime marketplace or extension manager: there is no catalog, no toggle
-endpoint, no download and no apply at runtime. Changing what is installed means
-rebuilding and re-verifying the image.
+The public images do not include Marketplace. Runtime setup installs the
+official pinned Marketplace v1.0.12 custom app from the release zip, verifies
+the pinned checksum and fails if the download does not match. Marketplace is
+installed into `/home/spike/.config/spicetify/CustomApps/marketplace` in the
+local persisted volume and referenced by the generated client index when
+Spicetify is applied during startup setup. The agent has no runtime marketplace
+or extension manager: there is no catalog, no toggle endpoint, no download and
+no apply of arbitrary extensions at runtime. Changing what is installed means
+updating the pinned runtime inputs and re-verifying the runtime.
 
 The `audio-share-bridge` extension (`remote-bridge.js`) is mandatory. The
 container entrypoint replaces its baked `__BRIDGE_TOKEN__` placeholder with a
@@ -160,8 +171,8 @@ never rewrites or disables the bridge.
 
 Marketplace entries run with the full authority of the signed-in Spotify
 account. Ad-blocking, subscription/entitlement bypass and unreviewed third-party
-code remain out of scope. Treat the baked Marketplace as a laboratory surface,
-not as a supported distribution channel.
+code remain out of scope. Treat the locally installed Marketplace as a
+laboratory surface, not as a supported distribution channel.
 
 ## Bridge API
 
@@ -231,12 +242,13 @@ part of the shipped allowlist.
 
 ## Extra notes
 
-- Spicetify patches `Apps/xpui.spa`; the image is tied to the pinned Spotify
-  version. A client update invalidates the patch and the bridge; rebuild and
-  re-verify. Roll back by restoring the previous images and Compose files.
-- After applying Spicetify, the build locks the generated index, parent
-  directories and bridge template. Startup injects a fresh credential into
-  the existing bridge file. Do not run a second apply at runtime.
+- Spicetify patches `Apps/xpui.spa`; the runtime is tied to the pinned Spotify
+  version. A client update invalidates the patch and the bridge; update the
+  pinned inputs and re-verify. Roll back with `AUDIO_SHARE_VERSION` in release
+  Compose, or by restoring the previous images and checkout.
+- After applying Spicetify, runtime setup locks the generated index, parent
+  directories and bridge template. Startup injects a fresh credential into the
+  existing bridge file. Do not run a second apply at runtime.
 - Marketplace code has the full authority of the logged-in client. Installing
   it does not verify third-party extensions. Remote code may change after
   installation.

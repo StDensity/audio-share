@@ -9,6 +9,8 @@ import { useMediaQuery } from "./hooks/useMediaQuery";
 import { usePullToRefresh } from "./hooks/usePullToRefresh";
 import { LoginOverlay, PlaylistDialog, TakeoverDialog, TrackSheetDialog } from "./components/Overlays";
 import { PairingDialog } from "./components/PairingDialog";
+import { UpdateDialog } from "./components/UpdateDialog";
+import { InstallProgress } from "./components/InstallProgress";
 import { HomeView } from "./views/HomeView";
 import { SearchView } from "./views/SearchView";
 import { LibraryView } from "./views/LibraryView";
@@ -148,6 +150,8 @@ function AppShell({ autoStart }: { autoStart: boolean }) {
         </button>
       </div>
 
+      <InstallProgress />
+
       <div className="workspace">
         <TabBar />
         <div className="content-column min-w-0">
@@ -171,6 +175,7 @@ function AppShell({ autoStart }: { autoStart: boolean }) {
       <DetailOverlay />
       {lyricsOpen ? <LyricsOverlay /> : null}
       <PairingDialog />
+      <UpdateDialog />
       <LoginOverlay />
 
       <audio

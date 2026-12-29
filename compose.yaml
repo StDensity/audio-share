@@ -113,6 +113,9 @@ services:
       - spotify-spike-cache:/home/spike/.cache/spotify
       - spotify-spike-config:/home/spike/.config/spotify
       - spotify-spike-data:/home/spike/.local/share/spotify
+      # Dedicated local install volume for pinned Spotify/Spicetify/Marketplace
+      # packages and applied releases. Never mounted into the control service.
+      - spotify-runtime:/var/lib/spotify-runtime
     security_opt:
       - no-new-privileges:true
     cap_drop:
@@ -201,6 +204,7 @@ services:
       CONTROL_PAIRED_TTL: ${CONTROL_PAIRED_TTL:-720h}
       CONTROL_PAIR_RATE: ${CONTROL_PAIR_RATE:-10}
       CONTROL_PAIR_EXCHANGE_RATE: ${CONTROL_PAIR_EXCHANGE_RATE:-10}
+      UPDATE_CHECK_ENABLED: ${UPDATE_CHECK_ENABLED:-true}
       # Isolated writable credential/session state (never the shared Spotify
       # sockets/bridge volume). Compose seeds the private volume from the
       # control image's /var/lib/audiocontrol directory (uid/gid 2000, mode 0700).
@@ -258,6 +262,10 @@ volumes:
     name: spotify-spike-config
   spotify-spike-data:
     name: spotify-spike-data
+  # Dedicated local runtime release/install cache (reused across restarts and
+  # rollbacks; never shared with the control service).
+  spotify-runtime:
+    name: spotify-runtime
   # Compose-managed private control state (not shared with Spotify/bridge).
   # Fixed name so project renames never orphan sessions/setup state. Older
   # deployments can set CONTROL_STATE_VOLUME to their existing volume name.

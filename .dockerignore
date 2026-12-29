@@ -116,6 +116,9 @@ deploy/spike/*
 !deploy/spike/status.sh
 !deploy/spike/supervise.sh
 !deploy/spike/verify-cross-uid-mpris.sh
+!deploy/spike/install-runtime.sh
+!deploy/spike/set-install-status.sh
+!deploy/spike/runtime-packages.env
 
 # Frontend dependencies are installed from the lockfile in the frontend stage.
 frontend/control/client/node_modules
